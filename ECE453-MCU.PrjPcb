@@ -271,7 +271,7 @@ GenerateClassCluster=0
 DocumentUniqueId=
 
 [Document14]
-DocumentPath=..\altium-parts\uw-madison-parts.PcbLib
+DocumentPath=..\..\..\..\..\..\altium-parts\uw-madison-parts.PcbLib
 AnnotationEnabled=1
 AnnotateStartValue=1
 AnnotationIndexControlEnabled=0
@@ -285,10 +285,10 @@ ClassGenCCAutoRoomEnabled=0
 ClassGenNCAutoScope=None
 DItemRevisionGUID=
 GenerateClassCluster=0
-DocumentUniqueId=
+DocumentUniqueId=LJDISJWT
 
 [Document15]
-DocumentPath=..\altium-parts\uw-madison-parts.SchLib
+DocumentPath=..\..\..\..\..\..\altium-parts\uw-madison-parts.SchLib
 AnnotationEnabled=1
 AnnotateStartValue=1
 AnnotationIndexControlEnabled=0
@@ -302,7 +302,63 @@ ClassGenCCAutoRoomEnabled=0
 ClassGenNCAutoScope=None
 DItemRevisionGUID=
 GenerateClassCluster=0
-DocumentUniqueId=
+DocumentUniqueId=DDKZQTSS
+
+[GeneratedDocument1]
+DocumentPath=Output\BOM\Bill of Materials-ECE453-MCU.xlsx
+DItemRevisionGUID=
+
+[GeneratedDocument2]
+DocumentPath=Output\Design Rule Check - ECE453.html
+DItemRevisionGUID=
+
+[GeneratedDocument3]
+DocumentPath=Output\NC Drill\ECE453.DRR
+DItemRevisionGUID=
+
+[GeneratedDocument4]
+DocumentPath=Output\Gerber\ECE453.GBL
+DItemRevisionGUID=
+
+[GeneratedDocument5]
+DocumentPath=Output\Gerber\ECE453.GBO
+DItemRevisionGUID=
+
+[GeneratedDocument6]
+DocumentPath=Output\Gerber\ECE453.GBP
+DItemRevisionGUID=
+
+[GeneratedDocument7]
+DocumentPath=Output\Gerber\ECE453.GBS
+DItemRevisionGUID=
+
+[GeneratedDocument8]
+DocumentPath=Output\Gerber\ECE453.GM
+DItemRevisionGUID=
+
+[GeneratedDocument9]
+DocumentPath=Output\Gerber\ECE453.GTL
+DItemRevisionGUID=
+
+[GeneratedDocument10]
+DocumentPath=Output\Gerber\ECE453.GTO
+DItemRevisionGUID=
+
+[GeneratedDocument11]
+DocumentPath=Output\Gerber\ECE453.GTP
+DItemRevisionGUID=
+
+[GeneratedDocument12]
+DocumentPath=Output\Gerber\ECE453.GTS
+DItemRevisionGUID=
+
+[GeneratedDocument13]
+DocumentPath=Output\NC Drill\ECE453.LDP
+DItemRevisionGUID=
+
+[GeneratedDocument14]
+DocumentPath=Output\NC Drill\ECE453.TXT
+DItemRevisionGUID=
 
 [SearchPath1]
 Path=..\Altium Base Structure\Libraries\*.*
@@ -704,19 +760,17 @@ Configuration1_Item1=CaptionAsName
 Configuration1_Name2=ForceUpdateSettings
 Configuration1_Item2=False
 Configuration1_Name3=General
-Configuration1_Item3=OpenExported=False|AddToProject=False|ReportBOMViolationsInMessages=False|ForceFit=False|NotFitted=False|Database=False|DatabasePriority=False|IncludePcbData=False|IncludeVaultData=False|IncludeCloudData=False|IncludeDocumentData=False|IncludeAlternatives=True|ShowExportOptions=True|TemplateFilename=|TemplateVaultGuid=|TemplateItemGuid=|TemplateRevisionGuid=|BatchMode=5|FormWidth=1772|FormHeight=872|SupplierProdQty=1|SupplierAutoQty=True|SupplierUseCachedPricing=False|SupplierCurrency=USD|SolutionsPerItem=1|SuppliersPerSolution=1|ViewType=0|UseDirectApi=True|BomSetName=
+Configuration1_Item3=OpenExported=False|AddToProject=False|ReportBOMViolationsInMessages=False|ForceFit=False|NotFitted=False|Database=False|DatabasePriority=False|IncludePcbData=False|IncludeVaultData=False|IncludeCloudData=False|IncludeDocumentData=False|IncludeAlternatives=True|ShowExportOptions=True|TemplateFilename=|TemplateVaultGuid=|TemplateItemGuid=|TemplateRevisionGuid=|BatchMode=5|FormWidth=1772|FormHeight=872|SupplierProdQty=1|SupplierAutoQty=True|SupplierUseCachedPricing=False|SupplierCurrency=USD|SolutionsPerItem=1|SuppliersPerSolution=1|ViewType=0|BomSetName=
 Configuration1_Name4=GroupOrder
 Configuration1_Item4=
-Configuration1_Name5=SortOrder
-Configuration1_Item5=Supplier 1=Up
-Configuration1_Name6=VisibleOrder
-Configuration1_Item6=Line #=53|Comment=139|Description=178|Designator=163|Quantity=67|Supplier Part Number=128|Supplier=119|Manufacturer 1=132|Manufacturer Part Number 1=166|Supplier 1=75|Supplier Part Number 1=139
-Configuration1_Name7=VisibleOrder_Base
-Configuration1_Item7=Line #=53|Comment=139|Description=178|Designator=163|Quantity=67|Supplier Part Number=128|Supplier=119|Manufacturer 1=132|Manufacturer Part Number 1=166|Supplier 1=75|Supplier Part Number 1=139
-Configuration1_Name8=VisibleOrder_Consolidated
-Configuration1_Item8=Line #=100|Comment=100|Description=100|Designator=100|Revision ID=100|Revision Status=100|Quantity=100|Manufacturer 1=132|Manufacturer Part Number 1=166|Manufacturer Lifecycle 1=143|Supplier 1=75|Supplier Part Number 1=139|Supplier Unit Price 1=123|Supplier Subtotal 1=116
-Configuration1_Name9=VisibleOrder_Flat
-Configuration1_Item9=Line #=100|Comment=100|Description=100|Designator=100|Revision ID=100|Revision Status=100|Manufacturer 1=132|Manufacturer Part Number 1=166|Manufacturer Lifecycle 1=143|Supplier 1=75|Supplier Part Number 1=139|Supplier Unit Price 1=123|Supplier Subtotal 1=116
+Configuration1_Name5=VisibleOrder
+Configuration1_Item5=Line #=53|Comment=139|Description=178|Designator=163|Quantity=67|Supplier=66|Supplier Part Number=133|Manufacturer 1=132|Manufacturer Part Number 1=166|Supplier 1=75|Supplier Part Number 1=139
+Configuration1_Name6=VisibleOrder_Base
+Configuration1_Item6=Line #=53|Comment=139|Description=178|Designator=163|Quantity=67|Supplier=66|Supplier Part Number=133|Manufacturer 1=132|Manufacturer Part Number 1=166|Supplier 1=75|Supplier Part Number 1=139
+Configuration1_Name7=VisibleOrder_Consolidated
+Configuration1_Item7=Line #=100|Comment=100|Description=100|Designator=100|Revision ID=100|Revision Status=100|Quantity=100|Manufacturer 1=132|Manufacturer Part Number 1=166|Manufacturer Lifecycle 1=143|Supplier 1=75|Supplier Part Number 1=139|Supplier Unit Price 1=123|Supplier Subtotal 1=116
+Configuration1_Name8=VisibleOrder_Flat
+Configuration1_Item8=Line #=52|Comment=127|Description=100|Designator=75|Revision ID=121|Revision Status=94|Manufacturer 1=132|Manufacturer Part Number 1=166|Manufacturer Lifecycle 1=143|Supplier 1=75|Supplier Part Number 1=139|Supplier Unit Price 1=123|Supplier Subtotal 1=116
 OutputType2=ComponentCrossReference
 OutputName2=Component Cross Reference Report
 OutputDocumentPath2=
