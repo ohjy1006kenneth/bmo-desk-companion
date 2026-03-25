@@ -271,7 +271,7 @@ GenerateClassCluster=0
 DocumentUniqueId=
 
 [Document14]
-DocumentPath=..\..\..\..\..\..\altium-parts\uw-madison-parts.PcbLib
+DocumentPath=..\altium-parts\uw-madison-parts.PcbLib
 AnnotationEnabled=1
 AnnotateStartValue=1
 AnnotationIndexControlEnabled=0
@@ -285,10 +285,10 @@ ClassGenCCAutoRoomEnabled=0
 ClassGenNCAutoScope=None
 DItemRevisionGUID=
 GenerateClassCluster=0
-DocumentUniqueId=LJDISJWT
+DocumentUniqueId=
 
 [Document15]
-DocumentPath=..\..\..\..\..\..\altium-parts\uw-madison-parts.SchLib
+DocumentPath=..\altium-parts\uw-madison-parts.SchLib
 AnnotationEnabled=1
 AnnotateStartValue=1
 AnnotationIndexControlEnabled=0
@@ -302,7 +302,7 @@ ClassGenCCAutoRoomEnabled=0
 ClassGenNCAutoScope=None
 DItemRevisionGUID=
 GenerateClassCluster=0
-DocumentUniqueId=DDKZQTSS
+DocumentUniqueId=
 
 [GeneratedDocument1]
 DocumentPath=Output\BOM\Bill of Materials-ECE453-MCU.xlsx
