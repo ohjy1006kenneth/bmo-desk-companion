@@ -8,10 +8,10 @@ from piper import PiperVoice
 
 os.chdir(os.path.dirname(__file__))
 
-print("[TEST] Loading BMO voice model...")
+print("[TEST] Loading Amy voice model...")
 try:
-    voice = PiperVoice.load("voices/bmo.onnx")
-    print(f"[OK] BMO voice loaded. Sample rate: {voice.config.sample_rate} Hz")
+    voice = PiperVoice.load("voices/en_US-amy-medium.onnx")
+    print(f"[OK] Amy voice loaded. Sample rate: {voice.config.sample_rate} Hz")
 except Exception as e:
     print(f"[FAIL] Could not load BMO: {e}")
     sys.exit(1)
