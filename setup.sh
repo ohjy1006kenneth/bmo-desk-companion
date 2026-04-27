@@ -45,15 +45,15 @@ pip install -r requirements.txt
 # 4. Download voice and wake word models
 echo -e "${YELLOW}[4/4] Downloading models...${NC}"
 
-BMO_MODEL="software/be-more-agent/voices/en_US-amy-medium.onnx"
+BMO_MODEL="software/be-more-agent/voices/bmo.onnx"
 if [ ! -f "$BMO_MODEL" ]; then
-    echo "Downloading Amy voice model (base for BMO)..."
+    echo "Downloading custom BMO voice model..."
     curl -L -o "$BMO_MODEL" \
-        "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/amy/medium/en_US-amy-medium.onnx"
+        "https://github.com/brenpoly/be-more-agent/releases/download/v1.0-voice/bmo.onnx"
     curl -L -o "${BMO_MODEL}.json" \
-        "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/amy/medium/en_US-amy-medium.onnx.json"
+        "https://github.com/brenpoly/be-more-agent/releases/download/v1.0-voice/bmo.onnx.json"
 else
-    echo "Amy voice model already present."
+    echo "BMO voice model already present."
 fi
 
 WAKE_WORD="software/be-more-agent/wakeword.onnx"
