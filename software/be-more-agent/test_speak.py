@@ -4,16 +4,22 @@
 import subprocess
 import os
 import sys
+import json
 from piper import PiperVoice
 
 os.chdir(os.path.dirname(__file__))
 
-print("[TEST] Loading Amy voice model...")
+# Load config to get voice model
+with open("config.json") as f:
+    config = json.load(f)
+    voice_model_path = config.get("voice_model", "voices/en_US-amy-medium.onnx")
+
+print(f"[TEST] Loading voice model: {voice_model_path}")
 try:
-    voice = PiperVoice.load("voices/en_US-amy-medium.onnx")
-    print(f"[OK] Amy voice loaded. Sample rate: {voice.config.sample_rate} Hz")
+    voice = PiperVoice.load(voice_model_path)
+    print(f"[OK] Voice loaded. Sample rate: {voice.config.sample_rate} Hz")
 except Exception as e:
-    print(f"[FAIL] Could not load BMO: {e}")
+    print(f"[FAIL] Could not load voice: {e}")
     sys.exit(1)
 
 output_device = "default"
