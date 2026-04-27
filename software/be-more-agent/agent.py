@@ -974,13 +974,7 @@ class BotGUI:
                     self.append_to_text("BOT: ", newline=False)
 
                 self._stream_to_text(content)
-                
                 sentence_buffer += content
-                if any(punct in content for punct in ".!?\n"):
-                    clean_sentence = sentence_buffer.strip()
-                    if clean_sentence and re.search(r'[a-zA-Z0-9]', clean_sentence):
-                        with self.tts_queue_lock: self.tts_queue.append(clean_sentence)
-                    sentence_buffer = ""
 
             if is_action_mode:
                 action_data = self.extract_json_from_text(full_response_buffer)
@@ -1053,6 +1047,8 @@ class BotGUI:
                         self.session_memory.append({"role": "assistant", "content": final_text})
             else:
                 self.append_to_text("")
+                if sentence_buffer.strip():
+                    with self.tts_queue_lock: self.tts_queue.append(sentence_buffer.strip())
                 self.session_memory.append({"role": "assistant", "content": full_response_buffer}) 
             
             self.wait_for_tts()
