@@ -309,6 +309,30 @@ def _run_repl(link: PsocLink, port: str) -> int:
             _monitor(link, seconds)
             continue
 
+        # `pi_stream_all start` / `pi_stream_all <N>`: arm the stream and
+        # print packets live until Ctrl-C, then stop the stream cleanly.
+        if line.startswith("pi_stream_all "):
+            parts = line.split()
+            arg = parts[1] if len(parts) > 1 else ""
+            is_start = (arg == "start") or (arg.isdigit() and int(arg) > 0)
+            if is_start:
+                try:
+                    ack = link.send_raw(line, overall_timeout=1.0)
+                    for item in ack:
+                        print(item)
+                    print("(streaming -- Ctrl-C to stop)")
+                    try:
+                        _monitor(link, None)
+                    finally:
+                        try:
+                            link.stream_all_stop()
+                            print("(stream stopped)")
+                        except Exception as e:
+                            print(f"(stop failed: {type(e).__name__}: {e})")
+                except Exception as e:
+                    print(f"{type(e).__name__}: {e}")
+                continue
+
         try:
             lines = link.send_raw(line)
             if not lines:
