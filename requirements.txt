@@ -1,9 +1,11 @@
 sounddevice
 numpy
-scipy
 openwakeword
 onnxruntime
-ollama
 duckduckgo-search
 Pillow
 pyserial>=3.5
+anthropic
+python-dotenv
+faster-whisper
+piper-tts

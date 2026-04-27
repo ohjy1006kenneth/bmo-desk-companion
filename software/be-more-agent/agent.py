@@ -6,9 +6,8 @@
 #  Licensed under the MIT License
 #  Source: https://github.com/brenpoly/be-more-agent
 #
-#  DISCLAIMER:
-#  This software is provided "as is", without warranty of any kind.
-#  This project is a generic framework and includes no copyrighted assets.
+#  Modifications Copyright (c) 2026 Juyoung Oh
+#  Modified for ECE453 Team 03 Raspberry Pi / PSoC6 integration.
 # =========================================================================
 
 import tkinter as tk
@@ -18,6 +17,7 @@ import threading
 import time
 import json
 import os
+from dotenv import load_dotenv
 import subprocess
 import random
 import re
@@ -28,20 +28,32 @@ import atexit
 import datetime
 import warnings
 import wave
-import struct 
+import struct
+import io 
+
+load_dotenv()
 
 # Suppress harmless library warnings
 warnings.filterwarnings("ignore", category=RuntimeWarning, module="duckduckgo_search")
+warnings.filterwarnings("ignore", category=DeprecationWarning, module="anthropic")
+# onnxruntime probes for a CUDA GPU on every start; Pi has none — suppress both
+# the C++ stderr message and the Python UserWarning that follow.
+os.environ.setdefault("ORT_LOGGING_LEVEL", "3")
+warnings.filterwarnings("ignore", category=UserWarning, message=".*CUDAExecutionProvider.*")
+warnings.filterwarnings("ignore", category=UserWarning, module="onnxruntime")
+# Silence huggingface_hub unauthenticated-request notice (model cached after first run)
+os.environ.setdefault("HF_HUB_VERBOSITY", "error")
 
 # Core dependencies
 import sounddevice as sd
 import numpy as np
-import scipy.signal 
 
 # --- AI ENGINES ---
 import openwakeword
 from openwakeword.model import Model
-import ollama 
+from anthropic import Anthropic
+from faster_whisper import WhisperModel
+from piper import PiperVoice
 
 # --- WEB SEARCH (Using your working import) ---
 from duckduckgo_search import DDGS 
@@ -60,23 +72,18 @@ WAKE_WORD_THRESHOLD = 0.5
 INPUT_DEVICE_NAME = None
 
 DEFAULT_CONFIG = {
-    "text_model": "gemma3:1b",
-    "vision_model": "moondream",
-    "voice_model": "piper/en_GB-semaine-medium.onnx",
+    "text_model": "claude-haiku-4-5-20251001",
+    "vision_model": "claude-haiku-4-5-20251001",
+    "voice_model": "voices/bmo-custom.onnx",
     "chat_memory": True,
     "camera_rotation": 0,
     "system_prompt_extras": "",
     "input_device": None,
-    "input_sample_rate": None
-}
-
-# LLM SETTINGS
-OLLAMA_OPTIONS = {
-    'keep_alive': '-1',     
-    'num_thread': 4,
-    'temperature': 0.7,     
-    'top_k': 40,
-    'top_p': 0.9
+    "input_sample_rate": None,
+    # ALSA "default" routes through PipeWire to whatever sink is selected
+    # (e.g. a connected Bluetooth speaker). Override with an ALSA PCM name
+    # like "plughw:2,0" to force a specific card.
+    "output_device": "default"
 }
 
 def load_config():
@@ -93,6 +100,69 @@ def load_config():
 CURRENT_CONFIG = load_config()
 TEXT_MODEL = CURRENT_CONFIG["text_model"]
 VISION_MODEL = CURRENT_CONFIG["vision_model"]
+
+ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
+
+if not ANTHROPIC_API_KEY:
+    print("[WARN] Missing ANTHROPIC_API_KEY. Add it to .env", flush=True)
+
+anthropic_client = Anthropic(api_key=ANTHROPIC_API_KEY)
+
+LLM_MAX_TOKENS = 1024
+LLM_TEMPERATURE = 0.7
+
+def split_system_and_chat(messages):
+    """
+    Anthropic requires system prompt separately.
+    It also does not accept role='system' inside messages.
+    """
+    system_parts = []
+    chat_messages = []
+
+    for m in messages:
+        role = m.get("role")
+        content = m.get("content", "")
+
+        if role == "system":
+            if isinstance(content, str):
+                system_parts.append(content)
+        elif role in ("user", "assistant"):
+            chat_messages.append({
+                "role": role,
+                "content": content
+            })
+
+    while chat_messages and chat_messages[0]["role"] == "assistant":
+        chat_messages.pop(0)
+
+    return "\n\n".join(system_parts), chat_messages
+
+
+def anthropic_stream_chat(model, messages):
+    system_prompt, chat_messages = split_system_and_chat(messages)
+
+    return anthropic_client.messages.create(
+        model=model,
+        max_tokens=LLM_MAX_TOKENS,
+        system=system_prompt,
+        messages=chat_messages,
+        stream=True,
+        temperature=LLM_TEMPERATURE,
+    )
+
+
+def anthropic_one_shot(model, messages, max_tokens=256):
+    system_prompt, chat_messages = split_system_and_chat(messages)
+
+    response = anthropic_client.messages.create(
+        model=model,
+        max_tokens=max_tokens,
+        system=system_prompt,
+        messages=chat_messages,
+        temperature=LLM_TEMPERATURE,
+    )
+
+    return response.content[0].text
 
 def resolve_input_device(config):
     requested = config.get("input_device")
@@ -114,7 +184,6 @@ def resolve_input_device(config):
 
     requested_lower = str(requested).lower()
     for idx, dev in enumerate(devices):
-        print(f"[AUDIO DEBUG] Index {idx}: {dev.get('name')} (In: {dev.get('max_input_channels')})", flush=True) # DEBUG LINE
         if dev.get("max_input_channels", 0) > 0 and requested_lower in dev.get("name", "").lower():
             return idx
 
@@ -135,11 +204,9 @@ def choose_input_samplerate(device, preferred=None):
         candidates.append(preferred)
     try:
         device_info = sd.query_devices(device)
-        print(f"[AUDIO DEBUG] Device Info: {device_info}", flush=True) # DEBUG
         if "default_samplerate" in device_info:
             candidates.append(int(device_info["default_samplerate"]))
-    except Exception as e:
-        print(f"[AUDIO DEBUG] Query failed: {e}", flush=True)
+    except Exception:
         pass
 
     candidates.extend([48000, 44100, 32000, 16000])
@@ -238,9 +305,11 @@ class BotGUI:
         self.tts_queue_lock = threading.Lock() 
         self.tts_thread = None       
         self.tts_active = threading.Event()
-        self.current_audio_process = None 
+        self.current_audio_process = None
         self.exiting = False
-        
+        self.whisper_model = None
+        self.piper_voice = None
+
         # --- WAKE WORD INITIALIZATION ---
         print("[INIT] Loading Wake Word...", flush=True)
         self.oww_model = None
@@ -306,10 +375,7 @@ class BotGUI:
         self.tts_active.clear() 
         
         self.save_chat_history()
-        
-        try:
-            ollama.generate(model=TEXT_MODEL, prompt="", keep_alive=0)
-        except: pass
+
         try:
             sd.stop()
         except: pass
@@ -535,16 +601,16 @@ class BotGUI:
                     audio_file = self.record_voice_ptt()
                 else:
                     audio_file = self.record_voice_adaptive()
-                
-                if not audio_file: 
+
+                if not audio_file:
                     self.set_state(BotStates.IDLE, "Heard nothing.")
                     continue
-                
+
                 user_text = self.transcribe_audio(audio_file)
                 if not user_text:
                     self.set_state(BotStates.IDLE, "Transcription empty.")
                     continue
-                
+
                 self.append_to_text(f"YOU: {user_text}")
                 self.interrupted.clear()
                 self.chat_and_respond(user_text, img_path=None)
@@ -555,13 +621,42 @@ class BotGUI:
 
     def warm_up_logic(self):
         self.set_state(BotStates.WARMUP, "Warming up brains...")
-        try:
-            ollama.generate(model=TEXT_MODEL, prompt="", keep_alive=-1)
-        except Exception as e:
-            print(f"Failed to load {TEXT_MODEL}: {e}", flush=True)
-        self.play_sound(self.get_random_sound(greeting_sounds_dir))
-        print("Models loaded.", flush=True)
+        print(f"Using Anthropic model: {TEXT_MODEL}", flush=True)
 
+        if not ANTHROPIC_API_KEY:
+            print("[WARN] ANTHROPIC_API_KEY is missing.", flush=True)
+
+        volume = CURRENT_CONFIG.get("volume")
+        if volume is not None:
+            try:
+                subprocess.run(
+                    ["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"{float(volume):.2f}"],
+                    check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+                )
+                print(f"[AUDIO] Volume set to {float(volume)*100:.0f}%", flush=True)
+            except Exception as e:
+                print(f"[AUDIO] Could not set volume: {e}", flush=True)
+
+        try:
+            self.whisper_model = WhisperModel("base.en", device="cpu", compute_type="int8")
+        except Exception as e:
+            print(f"[CRITICAL] Whisper load failed: {e}", flush=True)
+
+        voice_model_path = CURRENT_CONFIG.get("voice_model", "voices/bmo-custom.onnx")
+        if os.path.exists(voice_model_path):
+            try:
+                self.piper_voice = PiperVoice.load(voice_model_path)
+                print(f"[INIT] BMO voice loaded from {voice_model_path}", flush=True)
+            except Exception as e:
+                print(f"[CRITICAL] Piper voice failed to load: {e} — falling back to espeak-ng", flush=True)
+                self.piper_voice = None
+        else:
+            print(f"[CRITICAL] Voice model not found: {voice_model_path} — falling back to espeak-ng", flush=True)
+            self.piper_voice = None
+
+        self.play_sound(self.get_random_sound(greeting_sounds_dir))
+        print("Models ready.", flush=True)
+    
     def detect_wake_word_or_ptt(self):
         self.set_state(BotStates.IDLE, "Waiting...")
         self.ptt_event.clear()
@@ -581,11 +676,14 @@ class BotGUI:
         input_chunk_size = int(CHUNK_SIZE * (input_rate / OWW_SAMPLE_RATE)) if use_resampling else CHUNK_SIZE
 
         stream_args = {
-            "samplerate": input_rate, 
-            "channels": 1, 
-            "dtype": 'int16', 
-            "blocksize": input_chunk_size, 
-            "device": INPUT_DEVICE_NAME
+            "samplerate": input_rate,
+            "channels": 1,
+            "dtype": 'int16',
+            "blocksize": input_chunk_size,
+            "device": INPUT_DEVICE_NAME,
+            # 'high' gives PortAudio room to absorb CPU spikes from the
+            # wake-word model and GUI thread without dropping samples.
+            "latency": "high",
         }
 
         # Try to find a compatible block size and sample rate
@@ -616,123 +714,139 @@ class BotGUI:
         return "WAKE"
 
     def _listen_loop(self, stream_args, input_chunk_size, target_chunk_size, use_resampling):
-        # Force software backend (no mmap) via environment variable if possible, 
-        # but here we can try to hint loop settings.
-        # However, the most effective fix for ALSA mmap issues is often just asking for 'blocksize=0' 
-        # and letting portaudio manage the buffering, OR very small chunks.
-        
-        # Let's try to be less aggressive with reads.
-        
-         with sd.InputStream(**stream_args) as stream:
-                print(f"[AUDIO] Listening with rate {stream_args['samplerate']} and block {stream_args['blocksize']}", flush=True)
-                
-                # Pre-allocate buffer for speed
-                # If blocksize is 0, we read what is available.
-                
-                while True:
-                    if self.ptt_event.is_set():
-                        self.ptt_event.clear()
-                        raise StopIteration("PTT")
+        # Tolerate transient overflows: occasional drops during startup/CPU spikes
+        # are expected on the Pi and don't mean the stream is dead. Only bail
+        # if we see a long uninterrupted run of them.
+        consecutive_overflows = 0
+        OVERFLOW_LIMIT = 50
 
-                    rlist, _, _ = select.select([sys.stdin], [], [], 0.001)
-                    if rlist: 
-                        sys.stdin.readline()
-                        raise StopIteration("CLI")
+        with sd.InputStream(**stream_args) as stream:
+            print(f"[AUDIO] Listening with rate {stream_args['samplerate']} and block {stream_args['blocksize']}", flush=True)
 
-                    # If fallback mode (blocksize 0), read fixed amount
-                    read_size = input_chunk_size
-                    if stream_args.get('blocksize') == 0:
-                        read_size = 1024 # Safe small read
-                    
-                    try:
-                        data, overflow = stream.read(read_size)
-                        if overflow:
-                            print("!", end="", flush=True) 
-                            # If we overflow excessively, raise error to trigger fallback to SAFE MODE (PulseAudio/Software)
-                            # We can use a simple counter attached to the function or object, but here raising immediately 
-                            # after a few in a row is safest.
-                            raise RuntimeError("Audio Buffer Overflow - Triggering Safe Mode")
-                    except Exception as e:
-                        # Convert uncatchable PaErrorCode wrapper to standard Exception if needed
-                        # But honestly, `raise e` should work... unless it's a SystemExit?
-                        # Let's wrap it in a new exception to be sure it bubbles up
-                        raise RuntimeError(f"Audio read failed: {e}")
+            while True:
+                if self.ptt_event.is_set():
+                    self.ptt_event.clear()
+                    raise StopIteration("PTT")
 
-                    audio_data = np.frombuffer(data, dtype=np.int16)
+                rlist, _, _ = select.select([sys.stdin], [], [], 0.001)
+                if rlist:
+                    sys.stdin.readline()
+                    raise StopIteration("CLI")
 
-                    # Ensure flattening for openwakeword compatibility
-                    if audio_data.ndim > 1:
-                        audio_data = audio_data.flatten()
+                read_size = input_chunk_size
+                if stream_args.get('blocksize') == 0:
+                    read_size = 1024
 
-                    if use_resampling:
-                        # FAST RESAMPLING: Nearest-neighbor slicing instead of scipy.signal.resample
-                        # This avoids the CPU bottleneck that causes overflow (!!!!!!!) on Raspberry Pi
-                        step = len(audio_data) / target_chunk_size
-                        indices = np.arange(0, len(audio_data), step)[:target_chunk_size].astype(int)
-                        audio_data = audio_data[indices]
-                    
-                    # Convert to float for model prediction without needing heavy resampling logic
-                    # The wake word model needs 16000, which we just faked above.
-                    
-                    # Debug volume occasionally
-                    current_max = np.max(np.abs(audio_data))
-                    
-                    # Only predict if volume is significant to save CPU
-                    if current_max > 200: 
-                        prediction = self.oww_model.predict(audio_data)
-                        for mdl in self.oww_model.prediction_buffer.keys():
-                            score = list(self.oww_model.prediction_buffer[mdl])[-1]
-                            if score > 0.1: # Show potential triggers
-                                print(f"\r[Oww] Score: {score:.3f} | Vol: {current_max}   ", end="", flush=True)
+                try:
+                    data, overflow = stream.read(read_size)
+                except Exception as e:
+                    raise RuntimeError(f"Audio read failed: {e}")
 
-                            if score > WAKE_WORD_THRESHOLD:
-                                print(f"\n[WAKE] Triggered on '{mdl}' with score: {score:.2f}", flush=True)
-                                self.oww_model.reset() 
-                                return # Success
+                if overflow:
+                    consecutive_overflows += 1
+                    print("!", end="", flush=True)
+                    if consecutive_overflows >= OVERFLOW_LIMIT:
+                        raise RuntimeError(
+                            f"Persistent audio overflow ({consecutive_overflows} in a row)"
+                        )
+                    continue
+                consecutive_overflows = 0
+
+                audio_data = np.frombuffer(data, dtype=np.int16)
+                if audio_data.ndim > 1:
+                    audio_data = audio_data.flatten()
+
+                if use_resampling:
+                    # Nearest-neighbor decimation: cheap enough to keep up on Pi 5.
+                    step = len(audio_data) / target_chunk_size
+                    indices = np.arange(0, len(audio_data), step)[:target_chunk_size].astype(int)
+                    audio_data = audio_data[indices]
+
+                current_max = np.max(np.abs(audio_data))
+
+                if current_max > 200:
+                    self.oww_model.predict(audio_data)
+                    for mdl in self.oww_model.prediction_buffer.keys():
+                        score = list(self.oww_model.prediction_buffer[mdl])[-1]
+                        if score > 0.1:
+                            print(f"\r[Oww] Score: {score:.3f} | Vol: {current_max}   ", end="", flush=True)
+                        if score > WAKE_WORD_THRESHOLD:
+                            print(f"\n[WAKE] Triggered on '{mdl}' with score: {score:.2f}", flush=True)
+                            self.oww_model.reset()
+                            return
 
 
     def record_voice_adaptive(self, filename="input.wav"):
         print("Recording (Adaptive)...", flush=True)
-        time.sleep(0.5) 
+        time.sleep(0.3)
         samplerate = choose_input_samplerate(INPUT_DEVICE_NAME, CURRENT_CONFIG.get("input_sample_rate"))
 
-        silence_threshold = 0.006
-        silence_duration = 1.5
-        max_record_time = 30.0
-        buffer = []
-        silent_chunks = 0
-        chunk_duration = 0.05 
+        chunk_duration = 0.05
         chunk_size = int(samplerate * chunk_duration)
-        
-        num_silent_chunks = int(silence_duration / chunk_duration)
-        max_chunks = int(max_record_time / chunk_duration)
+        max_record_time = 30.0
+        no_speech_timeout = 8.0   # give up if user never speaks
+        silence_after_speech = 1.5
+
+        num_silent_chunks   = int(silence_after_speech / chunk_duration)  # 30
+        max_chunks          = int(max_record_time / chunk_duration)        # 600
+        no_speech_limit     = int(no_speech_timeout / chunk_duration)      # 160
+        CALIBRATION_CHUNKS  = 10  # ~0.5 s to measure ambient noise
+
+        buffer = []
+        calibration_buf = []
+        noise_floor = None         # set after calibration
+        speech_threshold = None    # noise_floor * 3
+        silent_chunks = 0
         recorded_chunks = 0
+        voice_detected = False
         silence_started = False
 
         def callback(indata, frames, time_info, status):
-            nonlocal silent_chunks, recorded_chunks, silence_started
+            nonlocal silent_chunks, recorded_chunks, voice_detected
+            nonlocal silence_started, noise_floor, speech_threshold
+
             volume_norm = np.linalg.norm(indata) / np.sqrt(len(indata))
-            buffer.append(indata.copy())  
+            buffer.append(indata.copy())
             recorded_chunks += 1
-            if recorded_chunks < 5: return 
-            if volume_norm < silence_threshold:
+
+            # Phase 1: calibrate noise floor from first N chunks
+            if recorded_chunks <= CALIBRATION_CHUNKS:
+                calibration_buf.append(volume_norm)
+                if recorded_chunks == CALIBRATION_CHUNKS:
+                    ambient = float(np.mean(calibration_buf))
+                    noise_floor = max(ambient * 1.5, 0.005)
+                    speech_threshold = max(ambient * 3.0, 0.01)
+                return
+
+            if noise_floor is None:
+                return
+
+            if volume_norm > speech_threshold:
+                voice_detected = True
+                silent_chunks = 0
+            elif voice_detected:
+                # Only start counting silence after the user has spoken
                 silent_chunks += 1
-                if silent_chunks >= num_silent_chunks: silence_started = True
-            else: silent_chunks = 0
+                if silent_chunks >= num_silent_chunks:
+                    silence_started = True
 
         try:
-            # Explicitly close stream if it exists to free hardware
             sd.stop()
             time.sleep(0.2)
-            
-            with sd.InputStream(samplerate=samplerate, channels=1, callback=callback, 
-                                device=INPUT_DEVICE_NAME, blocksize=chunk_size): 
+            with sd.InputStream(samplerate=samplerate, channels=1, callback=callback,
+                                device=INPUT_DEVICE_NAME, blocksize=chunk_size):
                 while not silence_started and recorded_chunks < max_chunks:
+                    if not voice_detected and recorded_chunks > no_speech_limit:
+                        print("[AUDIO] No speech detected — timing out.", flush=True)
+                        break
                     sd.sleep(int(chunk_duration * 1000))
-        except Exception as e: 
+        except Exception as e:
             print(f"[AUDIO ERROR] Adaptive Recording Failed: {e}", flush=True)
-            return None 
-        
+            return None
+
+        if not voice_detected:
+            return None
+
         return self.save_audio_buffer(buffer, filename, samplerate)
 
     def record_voice_ptt(self, filename="input.wav"):
@@ -772,22 +886,17 @@ class BotGUI:
         return filename
 
     def transcribe_audio(self, filename):
+        if self.whisper_model is None:
+            print("[STT] Whisper model not loaded, skipping.", flush=True)
+            return ""
         print("Transcribing...", flush=True)
         try:
-            result = subprocess.run(
-                ["./whisper.cpp/build/bin/whisper-cli", "-m", "./whisper.cpp/models/ggml-base.en.bin", "-l", "en", "-t", "4", "-f", filename],
-                capture_output=True, text=True
-            )
-            transcription_lines = result.stdout.strip().split('\n')
-            if transcription_lines and transcription_lines[-1].strip():
-                last_line = transcription_lines[-1].strip()
-                if ']' in last_line: transcription = last_line.split("]")[1].strip()
-                else: transcription = last_line
-            else: transcription = ""
-            print(f"Heard: '{transcription}'", flush=True)
-            return transcription.strip()
+            segments, _ = self.whisper_model.transcribe(filename, language="en")
+            transcription = " ".join(s.text for s in segments).strip()
+            print(f"[HEARD] '{transcription}'", flush=True)
+            return transcription
         except Exception as e:
-            print(f"Transcription Error: {e}")
+            print(f"[STT ERROR] {e}", flush=True)
             return ""
 
     def capture_image(self):
@@ -835,13 +944,21 @@ class BotGUI:
         sentence_buffer = "" 
         
         try:
-            stream = ollama.chat(model=model_to_use, messages=messages, stream=True, options=OLLAMA_OPTIONS)
+            stream = anthropic_stream_chat(model_to_use, messages)
             
             is_action_mode = False
             
-            for chunk in stream:
-                if self.interrupted.is_set(): break 
-                content = chunk['message']['content']
+            for event in stream:
+                if self.interrupted.is_set():
+                    break
+                
+                if event.type != "content_block_delta":
+                    continue
+                
+                if event.delta.type != "text_delta":
+                    continue
+                
+                content = event.delta.text
                 full_response_buffer += content
                 
                 if '{"' in content or "action:" in content.lower():
@@ -921,8 +1038,11 @@ class BotGUI:
                         self.set_state(BotStates.THINKING, "Reading...")
                         self.thinking_sound_active.set()
                         
-                        final_resp = ollama.chat(model=model_to_use, messages=summary_prompt, stream=False, options=OLLAMA_OPTIONS)
-                        final_text = final_resp['message']['content']
+                        final_text = anthropic_one_shot(
+                            TEXT_MODEL,
+                            summary_prompt,
+                            max_tokens=256
+                        )
                         
                         self.thinking_sound_active.clear()
                         self.set_state(BotStates.SPEAKING, "Speaking...", cam_path=img_path)
@@ -962,62 +1082,78 @@ class BotGUI:
     def speak(self, text):
         clean = re.sub(r"[^\w\s,.!?:-]", "", text)
         if not clean.strip(): return
-        
-        print(f"[PIPER SPEAKING] '{clean}'", flush=True)
-        voice_model = CURRENT_CONFIG.get("voice_model", "piper/en_GB-semaine-medium.onnx")
-        
+
+        print(f"[SPEAK] '{clean}'", flush=True)
+        output_device = CURRENT_CONFIG.get("output_device") or "default"
+        aplay_proc = None
+        extra_proc = None
+
         try:
-            self.current_audio_process = subprocess.Popen(
-                ["./piper/piper", "--model", voice_model, "--output-raw"], 
-                stdin=subprocess.PIPE, 
-                stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL
-            )
-            
-            self.current_audio_process.stdin.write(clean.encode() + b'\n')
-            self.current_audio_process.stdin.close() 
+            if self.piper_voice is not None:
+                sample_rate = self.piper_voice.config.sample_rate
+                # Synthesize entire text to buffer first to avoid aplay underruns
+                audio_buffer = io.BytesIO()
+                for chunk in self.piper_voice.synthesize(clean):
+                    if self.interrupted.is_set():
+                        return
+                    audio_buffer.write(chunk.audio_int16_bytes)
 
-            try:
-                device_info = sd.query_devices(kind='output')
-                native_rate = int(device_info['default_samplerate'])
-            except:
-                native_rate = 48000 
-
-            PIPER_RATE = 22050
-            use_native_rate = False
-            
-            try:
-                sd.check_output_settings(device=None, samplerate=PIPER_RATE)
-            except:
-                use_native_rate = True
-
-            with sd.RawOutputStream(samplerate=native_rate if use_native_rate else PIPER_RATE, 
-                                    channels=1, dtype='int16', 
-                                    device=None, latency='low', blocksize=2048) as stream:
-                while True:
+                # Now write complete buffer to aplay
+                aplay_proc = subprocess.Popen(
+                    ["aplay", "-q", "-D", output_device,
+                     "-f", "S16_LE", "-r", str(sample_rate), "-c", "1"],
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.PIPE,
+                )
+                self.current_audio_process = aplay_proc
+                try:
+                    aplay_proc.stdin.write(audio_buffer.getvalue())
+                    aplay_proc.stdin.close()
+                    aplay_proc.wait()
+                except BrokenPipeError:
+                    pass
+            else:
+                # espeak-ng fallback: --stdout emits WAV, aplay parses the header
+                tts_voice = CURRENT_CONFIG.get("tts_voice", "en-gb")
+                tts_speed = CURRENT_CONFIG.get("tts_speed", 150)
+                extra_proc = subprocess.Popen(
+                    ["espeak-ng", "-v", tts_voice, "-s", str(tts_speed), "--stdout", clean],
+                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                )
+                aplay_proc = subprocess.Popen(
+                    ["aplay", "-q", "-D", output_device],
+                    stdin=extra_proc.stdout, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                )
+                extra_proc.stdout.close()
+                self.current_audio_process = aplay_proc
+                while aplay_proc.poll() is None:
                     if self.interrupted.is_set(): break
-                    data = self.current_audio_process.stdout.read(4096)
-                    if not data: break 
-                    
-                    audio_chunk = np.frombuffer(data, dtype=np.int16)
-                    if len(audio_chunk) > 0:
-                        self.current_volume = np.max(np.abs(audio_chunk))
-                        if use_native_rate:
-                            num_samples = int(len(audio_chunk) * (native_rate / PIPER_RATE))
-                            audio_chunk = scipy.signal.resample(audio_chunk, num_samples).astype(np.int16)
-                        stream.write(audio_chunk.tobytes())
-                    else:
-                        self.current_volume = 0
-                time.sleep(0.5) 
-                    
+                    time.sleep(0.05)
+
         except Exception as e:
-            print(f"Audio Error: {e}")
+            print(f"[TTS Error] {e}", flush=True)
         finally:
-            self.current_volume = 0 
-            if self.current_audio_process:
-                if self.current_audio_process.stdout: self.current_audio_process.stdout.close()
-                if self.current_audio_process.poll() is None: self.current_audio_process.terminate()
-                self.current_audio_process = None
+            self.current_volume = 0
+            if aplay_proc:
+                try: aplay_proc.stdin.close()
+                except: pass
+            for p in (aplay_proc, extra_proc):
+                if p and p.poll() is None:
+                    try: p.terminate()
+                    except: pass
+            for p in (aplay_proc, extra_proc):
+                if p:
+                    try: p.wait(timeout=1)
+                    except Exception:
+                        try: p.kill()
+                        except: pass
+            # Print aplay errors if any
+            if aplay_proc and aplay_proc.stderr:
+                err = aplay_proc.stderr.read().decode().strip()
+                if err:
+                    print(f"[APLAY ERROR] {err}", flush=True)
+            self.current_audio_process = None
 
     def _run_thinking_sound_loop(self):
         time.sleep(0.5)
@@ -1036,29 +1172,16 @@ class BotGUI:
 
     def play_sound(self, file_path):
         if not file_path or not os.path.exists(file_path): return
+        output_device = CURRENT_CONFIG.get("output_device") or "default"
         try:
-            with wave.open(file_path, 'rb') as wf:
-                file_sr = wf.getframerate()
-                data = wf.readframes(wf.getnframes())
-                audio = np.frombuffer(data, dtype=np.int16)
-
-            try:
-                device_info = sd.query_devices(kind='output')
-                native_rate = int(device_info['default_samplerate'])
-            except:
-                native_rate = 48000 
-
-            playback_rate = file_sr
-            try:
-                sd.check_output_settings(device=None, samplerate=file_sr)
-            except:
-                playback_rate = native_rate
-                num_samples = int(len(audio) * (native_rate / file_sr))
-                audio = scipy.signal.resample(audio, num_samples).astype(np.int16)
-
-            sd.play(audio, playback_rate)
-            sd.wait() 
-        except: pass
+            subprocess.run(
+                ["aplay", "-q", "-D", output_device, file_path],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            )
+        except Exception:
+            pass
 
     def load_chat_history(self):
         if os.path.exists(MEMORY_FILE):
