@@ -1,0 +1,60 @@
+[33mcommit c4a098ad93d5b70b9a67f3c8484df82d9d188ee4[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32mnew-integration[m[33m, [m[1;31morigin/new-integration[m[33m)[m
+Author: ribrahim6 <ribrahim6@wisc.edu>
+Date:   Wed Apr 15 12:05:19 2026 -0500
+
+    thermal, rotary encoder, imu working on new board
+
+[33mcommit b2710f142747fabcda59b58c2e561c45a3061de6[m
+Author: ribrahim6 <ribrahim6@wisc.edu>
+Date:   Mon Apr 13 13:22:44 2026 -0500
+
+    thermal in as well, thresholds might need to be changed later
+
+[33mcommit e15278aa65e070a8b4325f3d8a8c37d10880b61b[m
+Author: ribrahim6 <ribrahim6@wisc.edu>
+Date:   Fri Apr 10 14:03:13 2026 -0500
+
+    rotary working
+
+[33mcommit 1c55737a7a6414be417333326909312ec15802de[m
+Author: ribrahim6 <ribrahim6@wisc.edu>
+Date:   Fri Apr 10 12:04:18 2026 -0500
+
+    changed imu pins
+
+[33mcommit 9c208f615b014b59efe1b778f71b8aa624485a3e[m
+Author: ribrahim6 <ribrahim6@wisc.edu>
+Date:   Fri Apr 10 11:18:57 2026 -0500
+
+    rotary + imu
+
+[33mcommit 5d5bb2df43e85ad90dbe17bdc6b9a38ce1d9b199[m
+Author: ribrahim6 <ribrahim6@wisc.edu>
+Date:   Wed Mar 4 15:57:35 2026 -0600
+
+    finished cli for encoder
+
+[33mcommit 745c754bbf94b8fdf8153c0830b0742ecffe7f38[m
+Author: ribrahim6 <ribrahim6@wisc.edu>
+Date:   Fri Feb 20 13:39:50 2026 -0600
+
+    rotary encoder cli
+
+[33mcommit 9a213a031006f7a098521e424b510a4b1fdd2916[m
+Merge: 3ed7fdd 5bb5660
+Author: ribrahim6 <ribrahim6@wisc.edu>
+Date:   Wed Feb 18 12:52:15 2026 -0600
+
+    merge remote init
+
+[33mcommit 3ed7fddbd8ac4f333d112a0ba0579765b5caf50d[m
+Author: ribrahim6 <ribrahim6@wisc.edu>
+Date:   Wed Feb 18 12:30:49 2026 -0600
+
+    stepper motor code
+
+[33mcommit 5bb566067c457fe4f100c95a08a05c149513aa2d[m
+Author: Reema Ibrahim <ribrahim6@wisc.edu>
+Date:   Wed Feb 18 12:27:13 2026 -0600
+
+    Initial commit

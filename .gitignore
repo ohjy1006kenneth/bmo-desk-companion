@@ -1,33 +1,312 @@
-# Various Altium files
-*.PrjPCBStructure
-*.SchDocPreview
-*.PcbDocPreview
-__Previews
-*.PrjPcbStructure
-*.Dat
-*.REP 
-*.TLT
-*.LOG
+# ============================================================
+# Project .gitignore
+# Covers:
+# - Raspberry Pi Python software
+# - PSoC 6 MCU firmware
+# - PCB projects
+# - 3D printing / CAD files
+# - local secrets and build artifacts
+# ============================================================
+
+
+# ============================================================
+# Secrets / environment files
+# ============================================================
+
+.env
+.env.*
+!.env.example
+
+*.key
+*.pem
+*.crt
+*.p12
+*.pfx
+
+config.local.json
+secrets.json
+credentials.json
+token.json
+
+
+# ============================================================
+# Python / Raspberry Pi software
+# ============================================================
+
+__pycache__/
+*.py[cod]
+*$py.class
+
+venv/
+.venv/
+env/
+ENV/
+
+pip-wheel-metadata/
+*.egg-info/
+.eggs/
+dist/
+build/
+
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+.ipynb_checkpoints/
+
+# Local runtime files
+memory.json
+current_image.jpg
+input.wav
+output.wav
 *.log
-*.htm
-*.$$$
+logs/
 
-Output
 
-#useless dirs
-Project\ Outputs
-Project\ Logs
-Project Outputs for*
+# ============================================================
+# AI / local model artifacts
+# Usually too large for Git
+# ============================================================
 
-#History
-History
+whisper.cpp/
+piper/
+voices/
 
-#Exports, but not manual ones
-exports/*
-!exports/manual
+*.onnx
+*.onnx.json
+*.bin
+*.gguf
+*.safetensors
+*.pt
+*.pth
+*.ckpt
 
-#Python stuff
-scripts/__pycache__/
+# Exception: keep wakeword model if you intentionally want it tracked
+# Uncomment if wakeword.onnx should stay in Git:
+!wakeword.onnx
+
+
+# ============================================================
+# Audio / generated media
+# ============================================================
+
+*.wav
+*.mp3
+*.flac
+*.ogg
+
+# Keep placeholder files in sound folders
+!sounds/**/.gitkeep
+
+
+# ============================================================
+# Raspberry Pi / Linux / OS files
+# ============================================================
+
+.DS_Store
+Thumbs.db
+desktop.ini
+
+*.swp
+*.swo
+*~
+.cache/
+.local/
+
+
+# ============================================================
+# PSoC 6 / ModusToolbox / Embedded firmware
+# ============================================================
+
+# Build output
+build/
+Debug/
+Release/
+Generated_Source/
+cybuild/
+mtb_shared/
+
+# ModusToolbox generated/index/cache files
+.metadata/
+.settings/
+.cproject
+.project
+.pydevproject
+
+# Eclipse/CDT temp files
+*.launch
+*.map
+*.elf
+*.hex
+*.bin
+*.lst
+*.o
+*.d
+*.su
+*.a
+*.so
+*.dll
+*.exe
+
+# Debugger / programmer temp files
+*.jlink
+*.jlinklog
+*.svd~
+*.dep
+
+# Keep source files
+!*.c
+!*.h
+!*.cpp
+!*.hpp
+!*.ld
+!Makefile
+
+
+# ============================================================
+# C / C++ / CMake general build files
+# ============================================================
+
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+compile_commands.json
+Makefile.bak
+
+*.out
+*.app
+
+
+# ============================================================
+# PCB design projects
+# KiCad / EasyEDA / Altium-style ignores
+# ============================================================
+
+# KiCad backups and autosaves
+*-backups/
+*.kicad_pcb-bak
+*.kicad_sch-bak
 *.bak
-*.dwl
-*.dwl2
+*.bck
+*.sch-bak
+*.brd-bak
+
+# KiCad generated fabrication/output files
+gerbers/
+Gerbers/
+fabrication/
+fab/
+production/
+outputs/
+plot/
+plots/
+
+*.gbr
+*.gtl
+*.gbl
+*.gts
+*.gbs
+*.gto
+*.gbo
+*.gtp
+*.gbp
+*.gko
+*.gm1
+*.drl
+*.xln
+*.pos
+*.rpt
+*.ipc
+*.step
+*.wrl
+
+# KiCad local settings/cache
+fp-info-cache
+sym-lib-table
+fp-lib-table
+*-cache.lib
+
+# Altium generated
+Project\ Logs*/
+History/
+*.PrjPCBStructure
+*.PcbDocPreview
+*.SchDocPreview
+*.Harness
+*.DsnWrk
+*.log
+
+# EasyEDA / exported temporary files
+easyeda-export/
+easyeda-temp/
+
+
+# ============================================================
+# 3D printing / CAD
+# ============================================================
+
+# Slicer output
+*.gcode
+*.bgcode
+*.3mf.bak
+
+# Mesh repair / temporary files
+*.obj.tmp
+*.stl.tmp
+*.mesh
+*.tmp
+
+# Cura / PrusaSlicer / OrcaSlicer settings backups
+*.curaprofile.bak
+*.ini.bak
+
+# Fusion 360 / CAD backups
+*.f3d~
+*.f3z~
+*.bak
+*.backup
+
+# Keep design/source CAD files by default:
+# .stl, .step, .3mf, .f3d, .f3z are NOT ignored globally.
+# If your exported STL/STEP files are large/generated, move them to exports/
+# and ignore that folder instead.
+
+exports/
+generated_models/
+slicer_output/
+
+
+# ============================================================
+# Node / web UI, if used later
+# ============================================================
+
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+.next/
+vite.config.ts.timestamp-*
+
+
+# ============================================================
+# VS Code / editor
+# ============================================================
+
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.example.json
+
+.idea/
+
+
+# ============================================================
+# GitLab CI local artifacts
+# ============================================================
+
+.tmp/
+coverage/
+artifacts/
