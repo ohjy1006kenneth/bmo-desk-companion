@@ -10,5 +10,5 @@
   "input_device": null,
   "input_sample_rate": 44100,
   "output_device": "default",
-  "volume": 0.5
+  "volume": 1.0
 }
