@@ -10,5 +10,15 @@
   "input_device": null,
   "input_sample_rate": 44100,
   "output_device": "default",
-  "volume": 1.0
+  "volume": 0.5,
+  "behavior": {
+    "enabled": true,
+    "psoc_port": "/dev/ttyACM0",
+    "poll_interval_s": 0.05,
+    "human_lost_hold_s": 3.0,
+    "encoder_idle_after_s": 0.5,
+    "auto_start_stream": false,
+    "stream_period_ms": 250,
+    "volume_step": 0.05
+  }
 }

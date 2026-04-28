@@ -58,12 +58,28 @@ from piper import PiperVoice
 # --- WEB SEARCH (Using your working import) ---
 from duckduckgo_search import DDGS 
 
+from behavior_manager import (
+    BehaviorManager,
+    ATTENTION_ASLEEP,
+    ATTENTION_IDLE,
+    ATTENTION_INTERRUPTED,
+    ATTENTION_LISTENING,
+    ATTENTION_SPEAKING,
+    ENCODER_PRESSED,
+    ENCODER_TURNED_LEFT,
+    ENCODER_TURNED_RIGHT,
+    PRESENCE_NO_HUMAN,
+    PRESENCE_HUMAN_LOST,
+    PRESENCE_HUMAN_NEAR,
+)
+
 # =========================================================================
 # 1. CONFIGURATION & CONSTANTS
 # =========================================================================
 
 CONFIG_FILE = "config.json"
 MEMORY_FILE = "memory.json"
+PERSONALITIES_FILE = "personalities.json"
 BMO_IMAGE_FILE = "current_image.jpg"
 WAKE_WORD_MODEL = "./wakeword.onnx"
 WAKE_WORD_THRESHOLD = 0.5
@@ -83,7 +99,18 @@ DEFAULT_CONFIG = {
     # ALSA "default" routes through PipeWire to whatever sink is selected
     # (e.g. a connected Bluetooth speaker). Override with an ALSA PCM name
     # like "plughw:2,0" to force a specific card.
-    "output_device": "default"
+    "output_device": "default",
+    "volume": 0.5,
+    "behavior": {
+        "enabled": True,
+        "psoc_port": "/dev/ttyACM0",
+        "poll_interval_s": 0.05,
+        "human_lost_hold_s": 3.0,
+        "encoder_idle_after_s": 0.5,
+        "auto_start_stream": False,
+        "stream_period_ms": 250,
+        "volume_step": 0.05
+    }
 }
 
 def load_config():
@@ -228,6 +255,8 @@ class BotStates:
     LISTENING = "listening"   
     THINKING = "thinking"     
     SPEAKING = "speaking"     
+    INTERRUPTED = "interrupted"
+    ASLEEP = "asleep"
     ERROR = "error"           
     CAPTURING = "capturing" 
     WARMUP = "warmup"       
@@ -255,10 +284,96 @@ You: {"action": "search_web", "value": "robots news"}
 User: What do you see right now?
 You: {"action": "capture_image", "value": "environment"}
 
+User: Move the servos.
+You: {"action": "move_servos", "value": "move"}
+
 ### END EXAMPLES ###
 """
 
-SYSTEM_PROMPT = BASE_SYSTEM_PROMPT + "\n\n" + CURRENT_CONFIG.get("system_prompt_extras", "")
+def build_system_prompt(personality_extras=""):
+    prompt_parts = [BASE_SYSTEM_PROMPT]
+    config_extras = CURRENT_CONFIG.get("system_prompt_extras", "")
+    if config_extras:
+        prompt_parts.append(config_extras)
+    if personality_extras:
+        prompt_parts.append(personality_extras)
+    return "\n\n".join(prompt_parts)
+
+SYSTEM_PROMPT = build_system_prompt()
+
+DEFAULT_FACE_MAPPING = {
+    "base_states": {
+        "warmup": "warmup",
+        "listening": "listening",
+        "speaking": "speaking",
+        "capturing": "capturing",
+        "error": "error",
+    },
+    "resting_by_orientation": {
+        "upright": [
+            {"face": "idle", "weight": 0.75},
+            {"face": "curious", "weight": 0.18},
+            {"face": "happy", "weight": 0.07},
+        ],
+        "upright_human_near": [
+            {"face": "idle", "weight": 0.55},
+            {"face": "curious", "weight": 0.25},
+            {"face": "happy", "weight": 0.20},
+        ],
+        "45_forward": [{"face": "dizzy", "weight": 1.0}],
+        "45_back": [{"face": "confused", "weight": 1.0}],
+        "flat": [{"face": "sleepy", "weight": 1.0}],
+    },
+    "thinking": [
+        {"face": "thinking", "weight": 0.8},
+        {"face": "detective", "weight": 0.2},
+    ],
+    "reactions": {
+        "human_near": "heart",
+        "human_lost": "sad",
+        "encoder_pressed": "surprised",
+        "personality_changed_default": None,
+        "personality_changed_cowboy": "cheeky",
+        "personality_changed_wizard": "starry_eyed",
+    },
+    "hold_seconds": {
+        "resting_min": 4.0,
+        "resting_max": 8.0,
+        "thinking_min": 2.5,
+        "thinking_max": 5.0,
+        "reaction_default": 1.0,
+        "reaction_personality": 1.2,
+    },
+    "animation_ms": {
+        "default": 500,
+        "speaking": 50,
+    },
+}
+
+
+def merge_nested_dict(base, override):
+    result = dict(base)
+    for key, value in override.items():
+        if isinstance(value, dict) and isinstance(result.get(key), dict):
+            result[key] = merge_nested_dict(result[key], value)
+        else:
+            result[key] = value
+    return result
+
+
+def load_face_mapping():
+    config = merge_nested_dict(DEFAULT_FACE_MAPPING, {})
+    if not os.path.exists(PERSONALITIES_FILE):
+        return config
+    try:
+        with open(PERSONALITIES_FILE, "r") as f:
+            data = json.load(f)
+        user_mapping = data.get("face_mapping", {})
+        if isinstance(user_mapping, dict):
+            config = merge_nested_dict(config, user_mapping)
+    except Exception as e:
+        print(f"[FACES] Could not load face mapping: {e}", flush=True)
+    return config
 
 # Sound Directories
 greeting_sounds_dir = "sounds/greeting_sounds"
@@ -309,6 +424,24 @@ class BotGUI:
         self.exiting = False
         self.whisper_model = None
         self.piper_voice = None
+        self.volume_level = float(CURRENT_CONFIG.get("volume", 0.5))
+        self.face_mapping = load_face_mapping()
+        self.current_presence = PRESENCE_NO_HUMAN
+        self.current_personality = "default"
+        self.current_personality_key = "bmo_default"
+        self.current_personality_extras = ""
+        self.current_orientation = "upright"
+        self.current_animation_key = None
+        self.reaction_animation_key = None
+        self.reaction_until = 0.0
+        self.resting_animation_key = "idle"
+        self.resting_animation_until = 0.0
+        self.thinking_animation_key = "thinking"
+        self.thinking_animation_until = 0.0
+        self.behavior_manager = BehaviorManager(
+            config=CURRENT_CONFIG,
+            on_event=self.handle_behavior_event,
+        )
 
         # --- WAKE WORD INITIALIZATION ---
         print("[INIT] Loading Wake Word...", flush=True)
@@ -373,6 +506,11 @@ class BotGUI:
         self.recording_active.clear()
         self.thinking_sound_active.clear()
         self.tts_active.clear() 
+
+        try:
+            self.behavior_manager.stop()
+        except Exception:
+            pass
         
         self.save_chat_history()
 
@@ -411,7 +549,11 @@ class BotGUI:
             print("[PTT] Toggle OFF", flush=True)
             self.recording_active.clear() 
         else:
-            if self.current_state == BotStates.IDLE or "Wait" in self.status_var.get():
+            if self.current_state in (
+                BotStates.IDLE,
+                BotStates.INTERRUPTED,
+                BotStates.ASLEEP,
+            ) or "Wait" in self.status_var.get():
                 print("[PTT] Toggle ON", flush=True)
                 self.recording_active.set() 
                 self.ptt_event.set()
@@ -425,44 +567,157 @@ class BotGUI:
             if self.current_audio_process:
                 try: self.current_audio_process.terminate()
                 except: pass
-            self.set_state(BotStates.IDLE, "Interrupted.")
+            self.set_resting_state("Interrupted.")
+
+    def handle_behavior_event(self, event):
+        if event.kind != "encoder_changed":
+            print(f"[BEHAVIOR] {event.kind}: {event.data}", flush=True)
+
+        if event.kind == "personality_changed":
+            self.apply_personality(
+                event.data.get("personality", "default"),
+                event.data.get("personality_key", "bmo_default"),
+                event.data.get("system_prompt_extras", ""),
+                event.data.get("label", "Personality"),
+            )
+        elif event.kind == "presence_changed":
+            self.handle_presence_change(event.data.get("presence"))
+        elif event.kind == "orientation_changed":
+            self.handle_orientation_change(event.data.get("orientation"))
+        elif event.kind == "encoder_changed":
+            self.handle_encoder_change(event.data.get("encoder"))
+
+    def apply_personality(self, personality, personality_key, extras, label):
+        personality_changed = (
+            personality != self.current_personality
+            or personality_key != self.current_personality_key
+            or extras != self.current_personality_extras
+        )
+        self.current_personality = personality
+        self.current_personality_key = personality_key
+        self.current_personality_extras = extras
+        self.refresh_system_prompt()
+        if personality_changed:
+            self.session_memory = []
+            self.save_chat_history()
+            reaction_face = self.face_reaction_for_personality()
+            if reaction_face:
+                self.trigger_reaction(
+                    reaction_face,
+                    duration_s=self.face_hold_config("reaction_personality", 1.2),
+                )
+        if self.current_state in (
+            BotStates.IDLE,
+            BotStates.INTERRUPTED,
+            BotStates.ASLEEP,
+            BotStates.WARMUP,
+        ):
+            self.set_resting_state(f"{label} active.")
+            self.queue_speech(f"{label} active.")
+
+    def refresh_system_prompt(self):
+        global SYSTEM_PROMPT
+        SYSTEM_PROMPT = build_system_prompt(self.current_personality_extras)
+        system_message = {"role": "system", "content": SYSTEM_PROMPT}
+        if self.permanent_memory and self.permanent_memory[0].get("role") == "system":
+            self.permanent_memory[0] = system_message
+        else:
+            self.permanent_memory.insert(0, system_message)
+
+    def handle_presence_change(self, presence):
+        if presence:
+            self.current_presence = presence
+        if self.current_state not in (
+            BotStates.IDLE,
+            BotStates.INTERRUPTED,
+            BotStates.ASLEEP,
+            BotStates.WARMUP,
+        ):
+            return
+        if presence == PRESENCE_HUMAN_NEAR:
+            self.trigger_configured_reaction("human_near", default_face="heart")
+            self.set_resting_state("Human nearby.")
+        elif presence == PRESENCE_HUMAN_LOST:
+            self.trigger_configured_reaction("human_lost", default_face="sad")
+            self.set_resting_state("Human left.")
+
+    def handle_orientation_change(self, orientation):
+        if orientation:
+            self.current_orientation = orientation
+            self.resting_animation_until = 0.0
+        if orientation and self.current_state in (
+            BotStates.IDLE,
+            BotStates.INTERRUPTED,
+            BotStates.ASLEEP,
+            BotStates.WARMUP,
+        ):
+            self.set_resting_state(f"Orientation: {orientation}")
+
+    def handle_encoder_change(self, encoder):
+        if encoder == ENCODER_PRESSED:
+            if self.current_state in (BotStates.SPEAKING, BotStates.THINKING):
+                self.handle_speaking_interrupt()
+            else:
+                self.trigger_configured_reaction("encoder_pressed", default_face="surprised", duration_s=0.8)
+                self.master.after(0, self.handle_ptt_toggle)
+        elif encoder == ENCODER_TURNED_LEFT:
+            self.adjust_volume(-1)
+        elif encoder == ENCODER_TURNED_RIGHT:
+            self.adjust_volume(1)
+
+    def adjust_volume(self, direction):
+        step = float(CURRENT_CONFIG.get("behavior", {}).get("volume_step", 0.05))
+        self.volume_level = max(0.0, min(1.0, self.volume_level + (direction * step)))
+        try:
+            subprocess.run(
+                ["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"{self.volume_level:.2f}"],
+                check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+            )
+        except Exception as e:
+            print(f"[AUDIO] Could not adjust volume: {e}", flush=True)
+        if self.current_state in (BotStates.IDLE, BotStates.INTERRUPTED, BotStates.ASLEEP):
+            self.set_resting_state(f"Volume {self.volume_level * 100:.0f}%")
+
+    def queue_speech(self, text):
+        with self.tts_queue_lock:
+            self.tts_queue.append(text)
 
     def load_animations(self):
         base_path = "faces"
-        states = ["idle", "listening", "thinking", "speaking", "error", "capturing", "warmup"] 
-        for state in states:
-            folder = os.path.join(base_path, state)
-            self.animations[state] = []
-            if os.path.exists(folder):
+        if os.path.exists(base_path):
+            for state in sorted(os.listdir(base_path)):
+                folder = os.path.join(base_path, state)
+                if not os.path.isdir(folder):
+                    continue
+                self.animations[state] = []
                 files = sorted([f for f in os.listdir(folder) if f.lower().endswith('.png')])
                 for f in files:
                     img = Image.open(os.path.join(folder, f)).resize((self.BG_WIDTH, self.BG_HEIGHT))
                     self.animations[state].append(ImageTk.PhotoImage(img))
-            if not self.animations[state]:
-                if state in self.animations.get("idle", []):
-                     self.animations[state] = self.animations["idle"]
-                else:
-                    # Blue screen fallback
-                    blank = Image.new('RGB', (self.BG_WIDTH, self.BG_HEIGHT), color='#0000FF')
-                    self.animations[state].append(ImageTk.PhotoImage(blank))
+
+        if not self.animations.get("idle"):
+            blank = Image.new('RGB', (self.BG_WIDTH, self.BG_HEIGHT), color='#0000FF')
+            self.animations["idle"] = [ImageTk.PhotoImage(blank)]
 
     def update_animation(self):
-        frames = self.animations.get(self.current_state, []) or self.animations.get(BotStates.IDLE, [])
+        animation_key = self.animation_key_for_current_state()
+        frames = self.animations.get(animation_key, []) or self.animations.get("idle", [])
         if not frames:
             self.master.after(500, self.update_animation)
             return
 
-        if self.current_state == BotStates.SPEAKING:
-            if len(frames) > 1:
-                self.current_frame_index = random.randint(1, len(frames) - 1)
-            else:
-                self.current_frame_index = 0 
+        if animation_key != self.current_animation_key:
+            self.current_animation_key = animation_key
+            self.current_frame_index = 0
         else:
-            self.current_frame_index = (self.current_frame_index + 1) % len(frames)
+            if self.current_state == BotStates.SPEAKING and len(frames) > 1:
+                self.current_frame_index = random.randint(0, len(frames) - 1)
+            else:
+                self.current_frame_index = (self.current_frame_index + 1) % len(frames)
 
         self.background_label.config(image=frames[self.current_frame_index])
         
-        speed = 50 if self.current_state == BotStates.SPEAKING else 500
+        speed = self.animation_interval_ms(animation_key)
         self.master.after(speed, self.update_animation)
 
     def set_state(self, state, msg="", cam_path=None):
@@ -471,6 +726,10 @@ class BotGUI:
             if self.current_state != state:
                 self.current_state = state
                 self.current_frame_index = 0
+                self.current_animation_key = None
+                if state != BotStates.THINKING:
+                    self.thinking_animation_until = 0.0
+                self.behavior_manager.set_attention(self.attention_for_bot_state(state))
             if msg: self.status_var.set(msg)
             if cam_path and os.path.exists(cam_path) and state in [BotStates.THINKING, BotStates.SPEAKING]:
                 try:
@@ -482,6 +741,166 @@ class BotGUI:
             else:
                 self.overlay_label.place_forget()
         self.master.after(0, _update)
+
+    def resting_state_for_orientation(self, orientation=None):
+        orientation = orientation or self.current_orientation
+        if orientation in ("45_forward", "45_back"):
+            return BotStates.INTERRUPTED
+        if orientation == "flat":
+            return BotStates.ASLEEP
+        return BotStates.IDLE
+
+    def set_resting_state(self, msg="", orientation=None):
+        self.set_state(self.resting_state_for_orientation(orientation), msg)
+
+    def is_resting_state(self, state=None):
+        state = state or self.current_state
+        return state in (BotStates.IDLE, BotStates.INTERRUPTED, BotStates.ASLEEP)
+
+    def face_mapping_section(self, name, default=None):
+        if default is None:
+            default = {}
+        return self.face_mapping.get(name, default)
+
+    def face_hold_config(self, key, default):
+        hold = self.face_mapping_section("hold_seconds", {})
+        return float(hold.get(key, default))
+
+    def face_reaction_for_personality(self):
+        reactions = self.face_mapping_section("reactions", {})
+        return reactions.get(f"personality_changed_{self.current_personality_key}")
+
+    def trigger_configured_reaction(self, reaction_key, default_face=None, duration_s=None):
+        reactions = self.face_mapping_section("reactions", {})
+        face = reactions.get(reaction_key, default_face)
+        if not face:
+            return
+        if duration_s is None:
+            duration_s = self.face_hold_config("reaction_default", 1.0)
+        self.trigger_reaction(face, duration_s=duration_s)
+
+    def trigger_reaction(self, animation_key, duration_s=1.0):
+        if animation_key not in self.animations:
+            return
+        self.reaction_animation_key = animation_key
+        self.reaction_until = time.monotonic() + duration_s
+        self.current_animation_key = None
+
+    def animation_key_for_current_state(self):
+        now = time.monotonic()
+
+        if (
+            self.reaction_animation_key
+            and now < self.reaction_until
+            and (self.is_resting_state() or self.current_state == BotStates.WARMUP)
+        ):
+            return self.reaction_animation_key
+
+        if self.current_state == BotStates.WARMUP:
+            return self.face_mapping_section("base_states", {}).get("warmup", "warmup")
+        if self.current_state == BotStates.LISTENING:
+            return self.face_mapping_section("base_states", {}).get("listening", "listening")
+        if self.current_state == BotStates.THINKING:
+            return self.pick_thinking_animation()
+        if self.current_state == BotStates.SPEAKING:
+            return self.face_mapping_section("base_states", {}).get("speaking", "speaking")
+        if self.current_state == BotStates.CAPTURING:
+            return self.face_mapping_section("base_states", {}).get("capturing", "capturing")
+        if self.current_state == BotStates.ERROR:
+            return self.face_mapping_section("base_states", {}).get("error", "error")
+        return self.pick_resting_animation()
+
+    def pick_resting_animation(self):
+        orientation = self.current_orientation or "upright"
+        resting_map = self.face_mapping_section("resting_by_orientation", {})
+        config_key = orientation
+        if orientation == "upright" and self.current_presence == PRESENCE_HUMAN_NEAR:
+            config_key = "upright_human_near"
+        options = resting_map.get(config_key) or resting_map.get("upright") or [{"face": "idle", "weight": 1.0}]
+
+        if orientation != "upright":
+            return self.choose_animation_option_from_config(options, fallback="idle")
+
+        now = time.monotonic()
+        if (
+            self.resting_animation_key in self.animations
+            and now < self.resting_animation_until
+        ):
+            return self.resting_animation_key
+
+        self.resting_animation_key = self.choose_animation_option_from_config(options, fallback="idle")
+        self.resting_animation_until = now + random.uniform(
+            self.face_hold_config("resting_min", 4.0),
+            self.face_hold_config("resting_max", 8.0),
+        )
+        return self.resting_animation_key
+
+    def pick_thinking_animation(self):
+        now = time.monotonic()
+        if (
+            self.thinking_animation_key in self.animations
+            and now < self.thinking_animation_until
+        ):
+            return self.thinking_animation_key
+
+        self.thinking_animation_key = self.choose_animation_option_from_config(
+            self.face_mapping_section("thinking", DEFAULT_FACE_MAPPING["thinking"]),
+            fallback="thinking",
+        )
+        self.thinking_animation_until = now + random.uniform(
+            self.face_hold_config("thinking_min", 2.5),
+            self.face_hold_config("thinking_max", 5.0),
+        )
+        return self.thinking_animation_key
+
+    def choose_animation_option(self, weighted_options, fallback="idle"):
+        available = [
+            (name, weight)
+            for name, weight in weighted_options
+            if weight > 0 and name in self.animations
+        ]
+        if not available:
+            return fallback
+        total = sum(weight for _, weight in available)
+        pick = random.uniform(0, total)
+        upto = 0.0
+        for name, weight in available:
+            upto += weight
+            if pick <= upto:
+                return name
+        return available[-1][0]
+
+    def choose_animation_option_from_config(self, options, fallback="idle"):
+        weighted_options = []
+        for item in options:
+            if not isinstance(item, dict):
+                continue
+            face = item.get("face")
+            weight = float(item.get("weight", 1.0))
+            if face:
+                weighted_options.append((face, weight))
+        return self.choose_animation_option(weighted_options, fallback=fallback)
+
+    def animation_interval_ms(self, animation_key):
+        animation_ms = self.face_mapping_section("animation_ms", {})
+        if animation_key in animation_ms:
+            return int(animation_ms[animation_key])
+        if self.current_state == BotStates.SPEAKING:
+            return int(animation_ms.get("speaking", 50))
+        return int(animation_ms.get("default", 500))
+
+    def attention_for_bot_state(self, state):
+        if state == BotStates.ASLEEP:
+            return ATTENTION_ASLEEP
+        if state == BotStates.IDLE:
+            return ATTENTION_IDLE
+        if state == BotStates.LISTENING:
+            return ATTENTION_LISTENING
+        if state in (BotStates.SPEAKING, BotStates.THINKING):
+            return ATTENTION_SPEAKING
+        if state == BotStates.WARMUP:
+            return ATTENTION_ASLEEP
+        return ATTENTION_INTERRUPTED
 
     def append_to_text(self, text, newline=True):
         def _update():
@@ -513,13 +932,13 @@ class BotGUI:
         value = action_data.get("value") or action_data.get("query")
         
         VALID_TOOLS = {
-            "get_time", "search_web", "capture_image"
+            "get_time", "search_web", "capture_image", "move_servos"
         }
         
         ALIASES = {
             "google": "search_web", "browser": "search_web", "news": "search_web",         
             "search_news": "search_web", "look": "capture_image", "see": "capture_image", 
-            "check_time": "get_time"
+            "check_time": "get_time", "servo": "move_servos", "move_servo": "move_servos"
         }
 
         action = ALIASES.get(raw_action, raw_action)
@@ -574,6 +993,9 @@ class BotGUI:
         elif action == "capture_image":
              return "IMAGE_CAPTURE_TRIGGERED"
 
+        elif action == "move_servos":
+             return self.move_servos_via_board_cli(value)
+
         return None
 
     # =========================================================================
@@ -586,13 +1008,17 @@ class BotGUI:
             self.tts_active.set()
             self.tts_thread = threading.Thread(target=self._tts_worker, daemon=True)
             self.tts_thread.start()
+            self.behavior_manager.start()
             
             while True:
                 trigger_source = self.detect_wake_word_or_ptt()
                 if self.interrupted.is_set():
                     self.interrupted.clear()
-                    self.set_state(BotStates.IDLE, "Resetting...")
+                    self.set_resting_state("Resetting...")
                     continue
+
+                if trigger_source == "WAKE":
+                    self.trigger_wakeword_servo_motion()
 
                 self.set_state(BotStates.LISTENING, "I'm listening!")
                 
@@ -603,12 +1029,12 @@ class BotGUI:
                     audio_file = self.record_voice_adaptive()
 
                 if not audio_file:
-                    self.set_state(BotStates.IDLE, "Heard nothing.")
+                    self.set_resting_state("Heard nothing.")
                     continue
 
                 user_text = self.transcribe_audio(audio_file)
                 if not user_text:
-                    self.set_state(BotStates.IDLE, "Transcription empty.")
+                    self.set_resting_state("Transcription empty.")
                     continue
 
                 self.append_to_text(f"YOU: {user_text}")
@@ -629,11 +1055,12 @@ class BotGUI:
         volume = CURRENT_CONFIG.get("volume")
         if volume is not None:
             try:
+                self.volume_level = float(volume)
                 subprocess.run(
-                    ["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"{float(volume):.2f}"],
+                    ["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"{self.volume_level:.2f}"],
                     check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
                 )
-                print(f"[AUDIO] Volume set to {float(volume)*100:.0f}%", flush=True)
+                print(f"[AUDIO] Volume set to {self.volume_level*100:.0f}%", flush=True)
             except Exception as e:
                 print(f"[AUDIO] Could not set volume: {e}", flush=True)
 
@@ -658,7 +1085,7 @@ class BotGUI:
         print("Models ready.", flush=True)
     
     def detect_wake_word_or_ptt(self):
-        self.set_state(BotStates.IDLE, "Waiting...")
+        self.set_resting_state("Waiting...")
         self.ptt_event.clear()
         
         if self.oww_model: self.oww_model.reset()
@@ -913,6 +1340,60 @@ class BotGUI:
             print(f"Camera Error: {e}")
             return None
 
+    def move_servos_via_board_cli(self, value=None):
+        request = str(value or "move").lower().strip()
+        sequence = [("servo b 45 45", 0.5), ("servo center", 0.0)]
+
+        if request in {"center", "centre", "reset"}:
+            sequence = [("servo center", 0.0)]
+        elif request in {"left", "l"}:
+            sequence = [("servo l 45", 0.0)]
+        elif request in {"right", "r"}:
+            sequence = [("servo r 45", 0.0)]
+        elif request in {"status", "check"}:
+            sequence = [("servo status", 0.0)]
+        elif request in {"both", "move", "wave", "wiggle", "shake"}:
+            sequence = [("servo b 45 45", 0.5), ("servo center", 0.0)]
+
+        try:
+            self.trigger_reaction("cheeky", duration_s=1.2)
+            last_output = []
+            for command, pause_s in sequence:
+                last_output = self.behavior_manager.send_board_command(
+                    command,
+                    idle_timeout=0.35,
+                    overall_timeout=3.0,
+                )
+                if pause_s > 0:
+                    time.sleep(pause_s)
+
+            cleaned = [line for line in last_output if line and line != "->"]
+            if request in {"status", "check"} and cleaned:
+                return "Servo status: " + " ".join(cleaned[:2])
+            return "The servos moved."
+        except Exception as e:
+            print(f"[SERVO] Board command failed: {e}", flush=True)
+            return "SERVO_ERROR"
+
+    def trigger_wakeword_servo_motion(self):
+        def _run():
+            try:
+                self.behavior_manager.send_board_command(
+                    "servo b 45 45",
+                    idle_timeout=0.35,
+                    overall_timeout=3.0,
+                )
+                time.sleep(0.5)
+                self.behavior_manager.send_board_command(
+                    "servo center",
+                    idle_timeout=0.35,
+                    overall_timeout=3.0,
+                )
+            except Exception as e:
+                print(f"[SERVO] Wakeword motion failed: {e}", flush=True)
+
+        threading.Thread(target=_run, daemon=True).start()
+
     # =========================================================================
     # 5. CHAT & RESPOND
     # =========================================================================
@@ -924,7 +1405,7 @@ class BotGUI:
             self.save_chat_history()
             with self.tts_queue_lock: 
                 self.tts_queue.append("Okay. Memory wiped.")
-            self.set_state(BotStates.IDLE, "Memory Wiped")
+            self.set_resting_state("Memory Wiped")
             return
 
         model_to_use = VISION_MODEL if img_path else TEXT_MODEL
@@ -990,7 +1471,7 @@ class BotGUI:
                         with self.tts_queue_lock: self.tts_queue.append(chat_text)
                         self.session_memory.append({"role": "assistant", "content": chat_text})
                         self.wait_for_tts()
-                        self.set_state(BotStates.IDLE, "Ready")
+                        self.set_resting_state("Ready")
                         return
 
                     if tool_result == "IMAGE_CAPTURE_TRIGGERED":
@@ -1052,7 +1533,7 @@ class BotGUI:
                 self.session_memory.append({"role": "assistant", "content": full_response_buffer}) 
             
             self.wait_for_tts()
-            self.set_state(BotStates.IDLE, "Ready")
+            self.set_resting_state("Ready")
                 
         except Exception as e:
             print(f"LLM Error: {e}")

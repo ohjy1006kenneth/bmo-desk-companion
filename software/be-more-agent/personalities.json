@@ -1,6 +1,60 @@
 {
   "_comment": "RFID UIDs are filled in when tags are known. agent.py will load this later; for now copy system_prompt_extras into config.json to test.",
   "default_personality": "bmo_default",
+  "face_mapping": {
+    "base_states": {
+      "warmup": "warmup",
+      "listening": "listening",
+      "speaking": "speaking",
+      "capturing": "capturing",
+      "error": "error"
+    },
+    "resting_by_orientation": {
+      "upright": [
+        { "face": "idle", "weight": 0.75 },
+        { "face": "curious", "weight": 0.18 },
+        { "face": "happy", "weight": 0.07 }
+      ],
+      "upright_human_near": [
+        { "face": "idle", "weight": 0.55 },
+        { "face": "curious", "weight": 0.25 },
+        { "face": "happy", "weight": 0.20 }
+      ],
+      "45_forward": [
+        { "face": "dizzy", "weight": 1.0 }
+      ],
+      "45_back": [
+        { "face": "confused", "weight": 1.0 }
+      ],
+      "flat": [
+        { "face": "sleepy", "weight": 1.0 }
+      ]
+    },
+    "thinking": [
+      { "face": "thinking", "weight": 0.8 },
+      { "face": "detective", "weight": 0.2 }
+    ],
+    "reactions": {
+      "human_near": "heart",
+      "human_lost": "sad",
+      "encoder_pressed": "surprised",
+      "personality_changed_default": null,
+      "personality_changed_cowboy": "cheeky",
+      "personality_changed_wizard": "starry_eyed"
+    },
+    "hold_seconds": {
+      "resting_min": 4.0,
+      "resting_max": 8.0,
+      "thinking_min": 2.5,
+      "thinking_max": 5.0,
+      "reaction_default": 1.0,
+      "reaction_personality": 1.2
+    },
+    "animation_ms": {
+      "default": 500,
+      "speaking": 50
+    }
+  },
   "personalities": {
     "bmo_default": {
       "label": "Default BMO",
@@ -12,11 +66,11 @@
     },
     "wizard": {
       "label": "Wizard hat",
-      "system_prompt_extras": "PERSONALITY OVERRIDE — WIZARD:\n(Placeholder) Mystical, whimsical mentor tone; short lines; no scary content. Tool JSON rules unchanged."
+      "system_prompt_extras": "PERSONALITY OVERRIDE — WIZARD:\nYou are a cheerful tiny wizard robot who speaks like a whimsical guide. Use short, magical-sounding sentences with occasional words like 'ah', 'behold', 'spell', 'spark', 'starlight', or 'mystic'. Keep it playful, warm, and family-friendly, never dark or frightening.\nStay helpful and concise. When you must use tools, you STILL output ONLY the required JSON actions from the base instructions — no wizard flavor inside the JSON. After a normal reply, you may add a light magical flourish."
     }
   },
   "rfid_to_personality": {
-    "REPLACE_WITH_COWBOY_TAG_UID": "cowboy",
-    "REPLACE_WITH_WIZARD_TAG_UID": "wizard"
+    "04:97:57:14:6F:61:80": "cowboy",
+    "04:A6:68:13:6F:61:80": "wizard"
   }
 }
