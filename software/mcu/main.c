@@ -42,33 +42,32 @@ int main(void)
     spi_init(MODULE_SITE_1);
 
     task_console_init();
-    Cy_SCB_UART_PutString(CONSOLE_SCB, "\r\nBOOT: console-only bringup\r\n");
 
-    task_rc522_init();
+    // task_rc522_init();
 
     // task_blink_init();
 
     // stepper_motor_init();
 
     /* Initialize rotary encoder with new pin mappings */
-    rslt = rotary_encoder_init();
+    // rslt = rotary_encoder_init();
     CY_ASSERT(rslt == CY_RSLT_SUCCESS);
 
-    task_servo_init();
+    // task_servo_init();
 
     task_imu_init();
 
     /* Initialize thermal camera capture and monitoring */
-    task_mlx90641_capture_init();
+    // task_mlx90641_capture_init();
 
     // /* Start encoder monitor task */
-    task_encoder_monitor_init();
+    // task_encoder_monitor_init();
 
     // /* Auto-start thermal monitoring (capture task picks this up after scheduler starts) */
     // mlx_init_thermal_monitor();
 
     /* Register the Raspberry-Pi-facing command surface. */
-    pi_cli_register_commands();
+    // pi_cli_register_commands();
 
     /* Start the FreeRTOS scheduler */
     vTaskStartScheduler();

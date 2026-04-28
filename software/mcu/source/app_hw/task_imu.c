@@ -339,14 +339,14 @@ void task_imu_monitor(void *param)
         
         // Determine orientation based on ay and az values
         curr_orientation = -1;
-        if (curr_ay < 1000) {
+        if (curr_ay < 2000) {
             curr_orientation = 3; // flat
         } else if (curr_ay > 15000) {
             curr_orientation = 1; // upright
-        } else if (curr_ay >= 8000 && curr_ay <= 14000 && curr_az > 5000) {
-            curr_orientation = 0; // 45 forward (AZ is positive)
-        } else if (curr_ay >= 7000 && curr_ay <= 13000 && curr_az < -8000) {
-            curr_orientation = 2; // 45 back (AZ is negative)
+        } else if (curr_ay >= 11000 && curr_ay <= 15500 && curr_az < -6000) {
+            curr_orientation = 0; // 45 forward (AZ is negative)
+        } else if (curr_ay >= 8000 && curr_ay <= 14500 && curr_az > 7000) {
+            curr_orientation = 2; // 45 back (AZ is positive)
         }
         
         // Latch for external consumers (pi_cli snapshot) — keep last known on -1

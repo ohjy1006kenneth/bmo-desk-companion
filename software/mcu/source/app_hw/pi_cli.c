@@ -491,5 +491,15 @@ void pi_cli_register_commands(void)
     FreeRTOS_CLIRegisterCommand(&cmd_ping);
     FreeRTOS_CLIRegisterCommand(&cmd_id);
     FreeRTOS_CLIRegisterCommand(&cmd_all);
+    FreeRTOS_CLIRegisterCommand(&cmd_imu_on);
+    FreeRTOS_CLIRegisterCommand(&cmd_imu_off);
+    FreeRTOS_CLIRegisterCommand(&cmd_imu_read);
+    FreeRTOS_CLIRegisterCommand(&cmd_enc);
+    FreeRTOS_CLIRegisterCommand(&cmd_enc_reset);
+    FreeRTOS_CLIRegisterCommand(&cmd_rfid);
+    FreeRTOS_CLIRegisterCommand(&cmd_thermal);
+    FreeRTOS_CLIRegisterCommand(&cmd_thermal_human);
+    FreeRTOS_CLIRegisterCommand(&cmd_thermal_sample);
+    FreeRTOS_CLIRegisterCommand(&cmd_servo);
     FreeRTOS_CLIRegisterCommand(&cmd_stream_all);
 }
