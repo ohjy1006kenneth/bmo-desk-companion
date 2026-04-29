@@ -20,5 +20,8 @@
     "auto_start_stream": false,
     "stream_period_ms": 250,
     "volume_step": 0.05
+  },
+  "reaction_durations": {
+    "human_near": 4.5
   }
 }
