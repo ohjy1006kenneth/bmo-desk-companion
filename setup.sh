@@ -72,9 +72,10 @@ fi
 
 WAKE_WORD="software/be-more-agent/wakeword.onnx"
 if [ ! -f "$WAKE_WORD" ]; then
-    echo "Downloading wake word model..."
-    curl -L -o "$WAKE_WORD" \
-        "https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/hey_jarvis_v0.1.onnx"
+    echo "Copying wake word model from installed openwakeword package..."
+    OWW_MODEL=$(python3 -c "import openwakeword, os; print(os.path.join(os.path.dirname(openwakeword.__file__), 'resources/models/hey_jarvis_v0.1.onnx'))")
+    cp "$OWW_MODEL" "$WAKE_WORD"
+    echo "Wake word model ready."
 else
     echo "Wake word model already present."
 fi
