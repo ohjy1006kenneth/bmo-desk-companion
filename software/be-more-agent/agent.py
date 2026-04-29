@@ -627,12 +627,7 @@ class BotGUI:
     def handle_presence_change(self, presence):
         if presence:
             self.current_presence = presence
-        if self.current_state not in (
-            BotStates.IDLE,
-            BotStates.INTERRUPTED,
-            BotStates.ASLEEP,
-            BotStates.WARMUP,
-        ):
+        if self.current_state != BotStates.IDLE or self.current_orientation != "upright":
             return
         if presence == PRESENCE_HUMAN_NEAR:
             self.trigger_configured_reaction("human_near", default_face="heart")
@@ -657,7 +652,7 @@ class BotGUI:
         if encoder == ENCODER_PRESSED:
             if self.current_state in (BotStates.SPEAKING, BotStates.THINKING):
                 self.handle_speaking_interrupt()
-            else:
+            elif self.current_state == BotStates.IDLE and self.current_orientation == "upright":
                 self.trigger_configured_reaction("encoder_pressed", default_face="surprised", duration_s=0.8)
                 self.master.after(0, self.handle_ptt_toggle)
         elif encoder == ENCODER_TURNED_LEFT:
