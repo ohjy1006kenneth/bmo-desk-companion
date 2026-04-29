@@ -74,7 +74,7 @@ WAKE_WORD="software/be-more-agent/wakeword.onnx"
 if [ ! -f "$WAKE_WORD" ]; then
     echo "Downloading wake word model..."
     curl -L -o "$WAKE_WORD" \
-        "https://github.com/dscripka/openWakeWord/raw/main/openwakeword/resources/models/hey_jarvis_v0.1.onnx"
+        "https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/hey_jarvis_v0.1.onnx"
 else
     echo "Wake word model already present."
 fi
