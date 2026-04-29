@@ -635,9 +635,7 @@ class BotGUI:
         ):
             return
         if presence == PRESENCE_HUMAN_NEAR:
-            reaction_durations = CURRENT_CONFIG.get("reaction_durations", {})
-            duration = float(reaction_durations.get("human_near", 1.0))
-            self.trigger_configured_reaction("human_near", default_face="heart", duration_s=duration)
+            self.trigger_configured_reaction("human_near", default_face="heart")
             self.set_resting_state("Human nearby.")
         elif presence == PRESENCE_HUMAN_LOST:
             self.trigger_configured_reaction("human_lost", default_face="sad")
@@ -778,7 +776,8 @@ class BotGUI:
         if not face:
             return
         if duration_s is None:
-            duration_s = self.face_hold_config("reaction_default", 1.0)
+            configured = CURRENT_CONFIG.get("reaction_durations", {})
+            duration_s = float(configured.get(reaction_key) or self.face_hold_config("reaction_default", 1.0))
         self.trigger_reaction(face, duration_s=duration_s)
 
     def trigger_reaction(self, animation_key, duration_s=1.0):

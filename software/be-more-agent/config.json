@@ -22,6 +22,10 @@
     "volume_step": 0.05
   },
   "reaction_durations": {
-    "human_near": 4.5
+    "human_near": 4.5,
+    "human_lost": 3.0,
+    "encoder_pressed": 2.0,
+    "personality_changed_cowboy": 3.0,
+    "personality_changed_wizard": 3.0
   }
 }
