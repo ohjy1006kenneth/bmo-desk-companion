@@ -1157,6 +1157,11 @@ class BotGUI:
                     self.ptt_event.clear()
                     raise StopIteration("PTT")
 
+                # Only listen when upright; pause silently when sleeping or tilted
+                if self.current_state == BotStates.ASLEEP or self.current_orientation != "upright":
+                    time.sleep(0.1)
+                    continue
+
                 rlist, _, _ = select.select([sys.stdin], [], [], 0.001)
                 if rlist:
                     sys.stdin.readline()
