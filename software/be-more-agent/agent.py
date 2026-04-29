@@ -654,7 +654,7 @@ class BotGUI:
                 self.handle_speaking_interrupt()
             elif self.current_state == BotStates.IDLE and self.current_orientation == "upright":
                 self.trigger_configured_reaction("encoder_pressed", default_face="surprised", duration_s=0.8)
-                self.master.after(0, self.handle_ptt_toggle)
+                self.master.after(400, self.handle_ptt_toggle)
         elif encoder == ENCODER_TURNED_LEFT:
             self.adjust_volume(-1)
         elif encoder == ENCODER_TURNED_RIGHT:
