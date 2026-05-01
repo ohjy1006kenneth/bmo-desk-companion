@@ -22,6 +22,7 @@
     "telemetry_http_enabled": true,
     "telemetry_http_host": "0.0.0.0",
     "telemetry_http_port": 8765,
+    "orientation_servo_hold_s": 2.0,
     "volume_step": 0.033
   },
   "reaction_durations": {

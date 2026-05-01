@@ -492,6 +492,9 @@ class BotGUI:
         self.whisper_model = None
         self.piper_voice = None
         self.volume_level = float(CURRENT_CONFIG.get("volume", 0.5))
+        behavior_config = CURRENT_CONFIG.get("behavior", {})
+        self.orientation_servo_hold_s = float(behavior_config.get("orientation_servo_hold_s", 2.0))
+        self._orientation_servo_token = 0
         self.face_mapping = load_face_mapping()
         self.current_presence = PRESENCE_NO_HUMAN
         self.current_personality = "default"
@@ -673,7 +676,7 @@ class BotGUI:
                 reaction_key = f"personality_changed_{personality_key}"
                 self.master.after(0, lambda k=reaction_key: self.trigger_configured_reaction(k))
             self.set_resting_state(f"{label} active.")
-            self.queue_speech(f"{label} active.")
+            self.queue_speech(f"{label} active.", restore_after=True)
 
     def refresh_system_prompt(self):
         global SYSTEM_PROMPT
@@ -700,6 +703,7 @@ class BotGUI:
         if orientation:
             self.current_orientation = orientation
             self.resting_animation_until = 0.0
+            self._orientation_servo_token += 1
         if orientation and self.current_state in (
             BotStates.IDLE,
             BotStates.INTERRUPTED,
@@ -708,7 +712,7 @@ class BotGUI:
         ):
             self.set_resting_state(f"Orientation: {orientation}")
             if orientation in ("45_forward", "45_back"):
-                self.trigger_orientation_servo_wiggle()
+                self.schedule_orientation_servo_wiggle(orientation)
 
     def handle_encoder_change(self, encoder):
         if encoder == ENCODER_PRESSED:
@@ -738,9 +742,9 @@ class BotGUI:
         if self.current_state in (BotStates.IDLE, BotStates.INTERRUPTED, BotStates.ASLEEP):
             self.set_resting_state(f"Volume {self.volume_level * 100:.0f}%")
 
-    def queue_speech(self, text):
+    def queue_speech(self, text, restore_after=False):
         with self.tts_queue_lock:
-            self.tts_queue.append(text)
+            self.tts_queue.append((text, restore_after))
 
     def load_animations(self):
         base_path = "faces"
@@ -881,6 +885,10 @@ class BotGUI:
 
         if orientation != "upright":
             return self.choose_animation_option_from_config(options, fallback="idle")
+
+        personality_face = self.face_reaction_for_personality()
+        if personality_face in self.animations:
+            return personality_face
 
         now = time.monotonic()
         if (
@@ -1479,6 +1487,25 @@ class BotGUI:
 
         threading.Thread(target=_run, daemon=True).start()
 
+    def schedule_orientation_servo_wiggle(self, orientation):
+        token = self._orientation_servo_token
+        hold_s = max(0.0, self.orientation_servo_hold_s)
+
+        def _check():
+            if (
+                token == self._orientation_servo_token
+                and self.current_orientation == orientation
+                and self.current_state in (
+                    BotStates.IDLE,
+                    BotStates.INTERRUPTED,
+                    BotStates.ASLEEP,
+                    BotStates.WARMUP,
+                )
+            ):
+                self.trigger_orientation_servo_wiggle()
+
+        self.master.after(int(hold_s * 1000), _check)
+
     # =========================================================================
     # 5. CHAT & RESPOND
     # =========================================================================
@@ -1633,13 +1660,20 @@ class BotGUI:
     def _tts_worker(self):
         while True:
             text = None
+            restore_after = False
             with self.tts_queue_lock:
                 if self.tts_queue: 
-                    text = self.tts_queue.pop(0)
+                    item = self.tts_queue.pop(0)
+                    if isinstance(item, tuple):
+                        text, restore_after = item
+                    else:
+                        text = item
                     self.tts_active.set() 
             if text: 
                 self.speak(text)
                 self.tts_active.clear() 
+                if restore_after and not self.interrupted.is_set():
+                    self.set_resting_state("Ready")
             else: time.sleep(0.05)
 
     def speak(self, text):
