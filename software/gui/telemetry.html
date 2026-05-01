@@ -125,7 +125,7 @@
       display: grid;
       grid-template-columns: minmax(320px, 0.85fr) minmax(0, 1.15fr);
       gap: 18px;
-      align-items: start;
+      align-items: stretch;
     }
 
     .bmo-shell,
@@ -140,8 +140,11 @@
     .bmo-shell {
       position: sticky;
       top: 16px;
+      display: grid;
+      grid-template-rows: 1fr auto auto;
       overflow: hidden;
       padding: 18px;
+      height: 100%;
       background:
         linear-gradient(180deg, rgba(255, 255, 255, 0.36), transparent 34%),
         var(--mint);
@@ -151,7 +154,7 @@
       position: relative;
       display: grid;
       place-items: center;
-      min-height: 360px;
+      min-height: 0;
       padding: 28px;
       background: var(--mint-dark);
       border: 3px solid var(--ink);
@@ -328,15 +331,29 @@
       text-transform: uppercase;
     }
 
+    .sensor-stack {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+    }
+
     .metrics {
       display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-template-columns: repeat(6, minmax(0, 1fr));
       gap: 12px;
+      flex: 1;
+      align-content: stretch;
     }
 
     .metric {
-      min-height: 116px;
+      grid-column: span 2;
+      min-height: 0;
       padding: 15px;
+    }
+
+    .metric.wide-card {
+      grid-column: span 3;
+      min-height: 0;
     }
 
     .metric::before {
@@ -482,6 +499,11 @@
 
       .bmo-shell {
         position: static;
+        height: auto;
+      }
+
+      .bmo-stage {
+        min-height: 360px;
       }
     }
 
@@ -492,6 +514,11 @@
 
       .metrics {
         grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .metric,
+      .metric.wide-card {
+        grid-column: span 1;
       }
     }
 
@@ -507,6 +534,11 @@
 
       .metrics {
         grid-template-columns: 1fr;
+      }
+
+      .metric,
+      .metric.wide-card {
+        grid-column: span 1;
       }
 
       .controls {
@@ -554,16 +586,13 @@
         <div id="modePill" class="state-pill">idle</div>
       </section>
 
-      <div>
+      <div class="sensor-stack">
         <div class="metrics">
-          <div class="metric" style="--accent: var(--mint-dark)"><span>Presence</span><strong id="presence">--</strong></div>
-          <div class="metric" style="--accent: var(--yellow)"><span>Hat</span><strong id="personality">--</strong></div>
-          <div class="metric" style="--accent: var(--blue)"><span>Orientation</span><strong id="orientation">--</strong></div>
-          <div class="metric" style="--accent: var(--red)"><span>Attention</span><strong id="attention">--</strong></div>
-          <div class="metric" style="--accent: var(--red)"><span>Thermal</span><strong id="thermal">--</strong></div>
-          <div class="metric" style="--accent: var(--mint-dark)"><span>Human</span><strong id="human">--</strong></div>
           <div class="metric" style="--accent: var(--yellow)"><span>Encoder</span><strong id="encoder">--</strong></div>
-          <div class="metric" style="--accent: var(--blue)"><span>RFID</span><strong id="rfid">--</strong></div>
+          <div class="metric" style="--accent: var(--red)"><span>Thermal</span><strong id="thermal">--</strong></div>
+          <div class="metric" style="--accent: var(--blue)"><span>Orientation</span><strong id="orientation">--</strong></div>
+          <div class="metric wide-card" style="--accent: var(--mint-dark)"><span>Presence</span><strong id="presence">--</strong></div>
+          <div class="metric wide-card" style="--accent: var(--yellow)"><span>Hat</span><strong id="personality">--</strong></div>
         </div>
 
         <div class="wide">
@@ -766,11 +795,8 @@
         setText("presence", label(state.presence));
         setText("personality", label(state.personality));
         setText("orientation", label(state.orientation || raw.imu));
-        setText("attention", label(state.attention));
         setText("thermal", `${raw.avg_c || "--"} / ${raw.ambient_c || "--"} C`);
-        setText("human", raw.human === "1" ? "yes" : raw.human === "0" ? "no" : raw.human);
         setText("encoder", `${raw.pos || "--"} ${raw.dir || ""} btn ${raw.btn || "--"}`);
-        setText("rfid", raw.state === "uid" ? raw.uid : raw.state);
         updateStage(state, raw);
         pushPoint("avg", raw.avg_c);
         pushPoint("ambient", raw.ambient_c);
