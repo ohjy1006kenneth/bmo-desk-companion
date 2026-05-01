@@ -1,0 +1,805 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BMO Telemetry</title>
+  <style>
+    :root {
+      --mint: #78e4c1;
+      --mint-dark: #24a891;
+      --aqua: #7fd9f4;
+      --screen: #183441;
+      --screen-soft: #255568;
+      --cream: #fff7da;
+      --ink: #102129;
+      --muted: #4e6a70;
+      --yellow: #ffd65a;
+      --red: #ff5f5b;
+      --blue: #2f73d9;
+      --line: rgba(16, 33, 41, 0.18);
+      --shadow: 0 20px 48px rgba(16, 33, 41, 0.18);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      color: var(--ink);
+      background:
+        linear-gradient(90deg, rgba(255, 255, 255, 0.16) 1px, transparent 1px),
+        linear-gradient(0deg, rgba(255, 255, 255, 0.16) 1px, transparent 1px),
+        radial-gradient(circle at 16% 12%, rgba(255, 214, 90, 0.34), transparent 26%),
+        linear-gradient(135deg, #6fdabd 0%, #91e0ee 54%, #ffef98 100%);
+      background-size: 42px 42px, 42px 42px, auto, auto;
+      font-family: "Trebuchet MS", "Avenir Next", Verdana, sans-serif;
+    }
+
+    main {
+      width: min(1220px, calc(100vw - 28px));
+      margin: 0 auto;
+      padding: 24px 0 30px;
+    }
+
+    header {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 18px;
+      margin-bottom: 18px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      min-width: 0;
+    }
+
+    .character {
+      width: clamp(72px, 9vw, 116px);
+      height: clamp(72px, 9vw, 116px);
+      object-fit: contain;
+      filter: drop-shadow(0 14px 18px rgba(16, 33, 41, 0.2));
+      animation: bob 3.2s ease-in-out infinite;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: clamp(2.4rem, 6vw, 5.6rem);
+      line-height: 0.88;
+      letter-spacing: 0;
+      text-transform: uppercase;
+    }
+
+    .subtitle {
+      margin-top: 10px;
+      color: var(--muted);
+      font-size: 1rem;
+      font-weight: 800;
+    }
+
+    .status {
+      min-width: 216px;
+      padding: 14px 16px;
+      background: var(--cream);
+      border: 3px solid var(--ink);
+      border-radius: 8px;
+      box-shadow: 7px 7px 0 rgba(16, 33, 41, 0.18);
+    }
+
+    .status-label {
+      color: var(--muted);
+      font-size: 0.78rem;
+      font-weight: 900;
+      text-transform: uppercase;
+    }
+
+    .status-value {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-top: 7px;
+      font-size: 1.18rem;
+      font-weight: 900;
+    }
+
+    .dot {
+      width: 14px;
+      height: 14px;
+      border: 2px solid var(--ink);
+      border-radius: 50%;
+      background: var(--red);
+      box-shadow: 0 0 0 4px rgba(255, 95, 91, 0.2);
+    }
+
+    .dot.connected {
+      background: #54d66a;
+      box-shadow: 0 0 0 4px rgba(84, 214, 106, 0.2);
+    }
+
+    .dashboard {
+      display: grid;
+      grid-template-columns: minmax(320px, 0.85fr) minmax(0, 1.15fr);
+      gap: 18px;
+      align-items: start;
+    }
+
+    .bmo-shell,
+    .panel,
+    .metric {
+      background: rgba(255, 247, 218, 0.92);
+      border: 3px solid var(--ink);
+      border-radius: 8px;
+      box-shadow: var(--shadow), 7px 7px 0 rgba(16, 33, 41, 0.16);
+    }
+
+    .bmo-shell {
+      position: sticky;
+      top: 16px;
+      overflow: hidden;
+      padding: 18px;
+      background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.36), transparent 34%),
+        var(--mint);
+    }
+
+    .bmo-stage {
+      position: relative;
+      display: grid;
+      place-items: center;
+      min-height: 360px;
+      padding: 28px;
+      background: var(--mint-dark);
+      border: 3px solid var(--ink);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+
+    .bmo-stage::before {
+      content: "";
+      position: absolute;
+      inset: 15px;
+      border: 2px dashed rgba(255, 247, 218, 0.48);
+      border-radius: 8px;
+      pointer-events: none;
+    }
+
+    .screen-wrap {
+      position: relative;
+      transform: rotate(var(--tilt, 0deg));
+      transition: transform 360ms ease;
+    }
+
+    .face-screen {
+      display: grid;
+      place-items: center;
+      width: min(72vw, 285px);
+      max-width: 100%;
+      aspect-ratio: 1;
+      padding: 18px;
+      background:
+        linear-gradient(145deg, rgba(255, 255, 255, 0.16), transparent 48%),
+        var(--screen);
+      border: 4px solid var(--ink);
+      border-radius: 8px;
+      box-shadow: inset 0 0 0 7px var(--screen-soft), 0 16px 0 rgba(16, 33, 41, 0.18);
+    }
+
+    .face-screen img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      image-rendering: auto;
+      filter: drop-shadow(0 8px 0 rgba(0, 0, 0, 0.12));
+    }
+
+    .hat {
+      position: absolute;
+      left: 50%;
+      top: -28px;
+      display: none;
+      transform: translateX(-50%);
+      z-index: 2;
+      pointer-events: none;
+    }
+
+    .hat.wizard {
+      display: block;
+      width: 116px;
+      height: 138px;
+      background: linear-gradient(150deg, #4258d6, #9b55df);
+      clip-path: polygon(50% 0, 100% 88%, 0 88%);
+      border: 4px solid var(--ink);
+    }
+
+    .hat.wizard::after {
+      content: "*";
+      position: absolute;
+      top: 44px;
+      left: 47px;
+      color: var(--yellow);
+      font-size: 36px;
+      font-weight: 900;
+    }
+
+    .hat.cowboy {
+      display: block;
+      top: -9px;
+      width: 168px;
+      height: 64px;
+      background: #b97638;
+      border: 4px solid var(--ink);
+      border-radius: 50% 50% 44% 44%;
+    }
+
+    .hat.cowboy::before {
+      content: "";
+      position: absolute;
+      left: 42px;
+      top: -34px;
+      width: 78px;
+      height: 62px;
+      background: #c88943;
+      border: 4px solid var(--ink);
+      border-bottom: 0;
+      border-radius: 16px 16px 8px 8px;
+    }
+
+    .controls {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      margin-top: 16px;
+      align-items: center;
+    }
+
+    .speaker {
+      display: grid;
+      grid-template-columns: repeat(3, 10px);
+      gap: 7px;
+      justify-content: center;
+    }
+
+    .speaker i {
+      width: 10px;
+      height: 10px;
+      background: var(--ink);
+      border-radius: 50%;
+    }
+
+    .button {
+      width: 48px;
+      height: 48px;
+      justify-self: center;
+      border: 3px solid var(--ink);
+      border-radius: 50%;
+      background: var(--red);
+      box-shadow: inset -5px -6px 0 rgba(16, 33, 41, 0.16);
+    }
+
+    .button.blue {
+      background: var(--blue);
+    }
+
+    .dpad {
+      position: relative;
+      width: 82px;
+      height: 82px;
+      justify-self: center;
+    }
+
+    .dpad::before,
+    .dpad::after {
+      content: "";
+      position: absolute;
+      background: var(--ink);
+      border-radius: 6px;
+    }
+
+    .dpad::before {
+      left: 29px;
+      top: 4px;
+      width: 24px;
+      height: 74px;
+    }
+
+    .dpad::after {
+      left: 4px;
+      top: 29px;
+      width: 74px;
+      height: 24px;
+    }
+
+    .state-pill {
+      justify-self: end;
+      min-width: 112px;
+      padding: 9px 10px;
+      color: var(--cream);
+      background: var(--screen);
+      border: 3px solid var(--ink);
+      border-radius: 8px;
+      font-size: 0.82rem;
+      font-weight: 900;
+      text-align: center;
+      text-transform: uppercase;
+    }
+
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .metric {
+      min-height: 116px;
+      padding: 15px;
+    }
+
+    .metric::before {
+      content: "";
+      display: block;
+      width: 42px;
+      height: 6px;
+      margin-bottom: 12px;
+      background: var(--accent, var(--blue));
+      border: 2px solid var(--ink);
+      border-radius: 999px;
+    }
+
+    .metric span {
+      display: block;
+      color: var(--muted);
+      font-size: 0.72rem;
+      font-weight: 900;
+      text-transform: uppercase;
+    }
+
+    .metric strong {
+      display: block;
+      margin-top: 8px;
+      overflow-wrap: anywhere;
+      font-size: clamp(1.16rem, 2.1vw, 1.75rem);
+      line-height: 1.06;
+    }
+
+    .wide {
+      display: grid;
+      grid-template-columns: minmax(0, 1.2fr) minmax(320px, 0.8fr);
+      gap: 12px;
+      margin-top: 12px;
+    }
+
+    .panel {
+      padding: 16px;
+    }
+
+    h2 {
+      margin: 0 0 12px;
+      font-size: 0.95rem;
+      text-transform: uppercase;
+    }
+
+    canvas,
+    pre {
+      display: block;
+      width: 100%;
+      min-height: 280px;
+      max-height: 280px;
+      margin: 0;
+      background: var(--screen);
+      border: 3px solid var(--ink);
+      border-radius: 8px;
+    }
+
+    pre {
+      overflow: auto;
+      padding: 14px;
+      color: #dffdf1;
+      font: 0.85rem/1.5 "Courier New", monospace;
+      white-space: pre-wrap;
+    }
+
+    body[data-orientation="45_forward"] .screen-wrap {
+      --tilt: 12deg;
+      animation: wobble 1.8s ease-in-out infinite;
+    }
+
+    body[data-orientation="45_back"] .screen-wrap {
+      --tilt: -12deg;
+      animation: wobble 1.8s ease-in-out infinite reverse;
+    }
+
+    body[data-orientation="flat"] .screen-wrap {
+      --tilt: 90deg;
+      animation: sleepy 3.2s ease-in-out infinite;
+    }
+
+    body[data-attention="speaking"] .face-screen {
+      animation: speakPulse 320ms ease-in-out infinite;
+    }
+
+    body[data-personality="wizard"] .bmo-stage {
+      background:
+        radial-gradient(circle at 20% 20%, rgba(255, 214, 90, 0.38), transparent 18%),
+        linear-gradient(135deg, #37b9aa, #5c63d6);
+    }
+
+    body[data-personality="cowboy"] .bmo-stage {
+      background:
+        linear-gradient(180deg, rgba(255, 214, 90, 0.28), transparent 46%),
+        linear-gradient(135deg, #35b99d, #d79a45);
+    }
+
+    @keyframes bob {
+      0%, 100% {
+        transform: translateY(0);
+      }
+
+      50% {
+        transform: translateY(-8px);
+      }
+    }
+
+    @keyframes wobble {
+      0%, 100% {
+        translate: 0 0;
+      }
+
+      50% {
+        translate: 0 -9px;
+      }
+    }
+
+    @keyframes sleepy {
+      0%, 100% {
+        translate: 0 0;
+      }
+
+      50% {
+        translate: 12px 0;
+      }
+    }
+
+    @keyframes speakPulse {
+      0%, 100% {
+        transform: scale(1);
+      }
+
+      50% {
+        transform: scale(1.025);
+      }
+    }
+
+    @media (max-width: 1000px) {
+      .dashboard,
+      .wide {
+        grid-template-columns: 1fr;
+      }
+
+      .bmo-shell {
+        position: static;
+      }
+    }
+
+    @media (max-width: 760px) {
+      header {
+        grid-template-columns: 1fr;
+      }
+
+      .metrics {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    @media (max-width: 560px) {
+      main {
+        width: min(100vw - 18px, 1220px);
+        padding-top: 14px;
+      }
+
+      .brand {
+        align-items: flex-start;
+      }
+
+      .metrics {
+        grid-template-columns: 1fr;
+      }
+
+      .controls {
+        grid-template-columns: repeat(2, 1fr);
+      }
+    }
+  </style>
+</head>
+<body data-attention="idle" data-orientation="upright" data-personality="default">
+  <main>
+    <header>
+      <div class="brand">
+        <img class="character" src="/character.png" alt="BMO character" onerror="this.hidden=true">
+        <div>
+          <h1>BMO Telemetry</h1>
+          <div class="subtitle">Live face, hat, and sensor state from the Pi</div>
+        </div>
+      </div>
+      <div class="status">
+        <div class="status-label">Link</div>
+        <div class="status-value"><i id="dot" class="dot"></i><span id="connected">connecting</span></div>
+      </div>
+    </header>
+
+    <div class="dashboard">
+      <section class="bmo-shell">
+        <div id="stage" class="bmo-stage">
+          <div id="screenWrap" class="screen-wrap">
+            <div id="hat" class="hat"></div>
+            <div class="face-screen">
+              <img id="faceFrame" src="/character.png" alt="Animated BMO face">
+            </div>
+          </div>
+        </div>
+        <div class="controls">
+          <div class="speaker" aria-hidden="true">
+            <i></i><i></i><i></i>
+            <i></i><i></i><i></i>
+            <i></i><i></i><i></i>
+          </div>
+          <div class="dpad" aria-hidden="true"></div>
+          <div class="button" aria-hidden="true"></div>
+          <div class="button blue" aria-hidden="true"></div>
+        </div>
+        <div id="modePill" class="state-pill">idle</div>
+      </section>
+
+      <div>
+        <div class="metrics">
+          <div class="metric" style="--accent: var(--mint-dark)"><span>Presence</span><strong id="presence">--</strong></div>
+          <div class="metric" style="--accent: var(--yellow)"><span>Hat</span><strong id="personality">--</strong></div>
+          <div class="metric" style="--accent: var(--blue)"><span>Orientation</span><strong id="orientation">--</strong></div>
+          <div class="metric" style="--accent: var(--red)"><span>Attention</span><strong id="attention">--</strong></div>
+          <div class="metric" style="--accent: var(--red)"><span>Thermal</span><strong id="thermal">--</strong></div>
+          <div class="metric" style="--accent: var(--mint-dark)"><span>Human</span><strong id="human">--</strong></div>
+          <div class="metric" style="--accent: var(--yellow)"><span>Encoder</span><strong id="encoder">--</strong></div>
+          <div class="metric" style="--accent: var(--blue)"><span>RFID</span><strong id="rfid">--</strong></div>
+        </div>
+
+        <div class="wide">
+          <section class="panel">
+            <h2>Thermal Trace</h2>
+            <canvas id="trace" width="900" height="280"></canvas>
+          </section>
+          <section class="panel">
+            <h2>Command Line</h2>
+            <pre id="logs">Waiting for agent output...</pre>
+          </section>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    const points = { avg: [], ambient: [] };
+    const maxPoints = 120;
+    const canvas = document.getElementById("trace");
+    const ctx = canvas.getContext("2d");
+    const faceFrame = document.getElementById("faceFrame");
+    const hat = document.getElementById("hat");
+    const modePill = document.getElementById("modePill");
+    let faceManifest = {};
+    let currentFace = "idle";
+    let frameIndex = 0;
+    let frameDelay = 420;
+    let lastFrameAt = 0;
+    let faceMapping = {};
+
+    function setText(id, value) {
+      document.getElementById(id).textContent = value || "--";
+    }
+
+    function label(value) {
+      return String(value || "--").replaceAll("_", " ");
+    }
+
+    async function loadFaces() {
+      try {
+        const response = await fetch("/api/faces", { cache: "no-store" });
+        const payload = await response.json();
+        faceManifest = payload.faces || {};
+      } catch (error) {
+        faceManifest = {};
+      }
+    }
+
+    function mappedFace(face, fallback = "idle") {
+      return face && faceManifest[face] ? face : fallback;
+    }
+
+    function chooseConfiguredFace(options, fallback) {
+      if (!Array.isArray(options)) return mappedFace(fallback);
+      const available = options
+        .filter((item) => item && item.face && faceManifest[item.face])
+        .sort((a, b) => Number(b.weight || 1) - Number(a.weight || 1));
+      return available.length ? available[0].face : mappedFace(fallback);
+    }
+
+    function chooseFace(state, raw) {
+      const attention = state.attention || "idle";
+      const orientation = state.orientation || raw.imu || "upright";
+      const personality = state.personality_key || state.personality || "default";
+      const presence = state.presence || "no_human";
+      const base = faceMapping.base_states || {};
+      const resting = faceMapping.resting_by_orientation || {};
+      const reactions = faceMapping.reactions || {};
+
+      if (attention === "listening") return mappedFace(base.listening, "listening");
+      if (attention === "speaking") return mappedFace(base.speaking, "speaking");
+      if (attention === "interrupted") return mappedFace(reactions.encoder_pressed, "confused");
+      if (attention === "asleep" || orientation === "flat") {
+        return chooseConfiguredFace(resting.flat, "sleepy");
+      }
+      if (orientation !== "upright") {
+        return chooseConfiguredFace(resting[orientation], "dizzy");
+      }
+      if (presence === "human_near" && reactions.human_near) {
+        return mappedFace(reactions.human_near, "heart");
+      }
+      if (personality === "wizard" && reactions.personality_changed_wizard) {
+        return mappedFace(reactions.personality_changed_wizard, "starry_eyed");
+      }
+      if (personality === "cowboy" && reactions.personality_changed_cowboy) {
+        return mappedFace(reactions.personality_changed_cowboy, "cheeky");
+      }
+      return chooseConfiguredFace(
+        resting[presence === "human_near" ? "upright_human_near" : "upright"],
+        "idle",
+      );
+    }
+
+    function updateFaceMode(nextFace, attention) {
+      if (!faceManifest[nextFace]) nextFace = "idle";
+      if (currentFace !== nextFace) {
+        currentFace = nextFace;
+        frameIndex = 0;
+        lastFrameAt = 0;
+      }
+      const timing = faceMapping.animation_ms || {};
+      frameDelay = Number(timing[currentFace] || (attention === "speaking" ? timing.speaking : timing.default) || 420);
+      modePill.textContent = label(currentFace);
+    }
+
+    function animateFace(now) {
+      const frames = faceManifest[currentFace] || [];
+      if (frames.length && now - lastFrameAt >= frameDelay) {
+        faceFrame.src = frames[frameIndex % frames.length];
+        frameIndex += 1;
+        lastFrameAt = now;
+      }
+      requestAnimationFrame(animateFace);
+    }
+
+    function updateStage(state, raw) {
+      const attention = state.attention || "idle";
+      const orientation = state.orientation || raw.imu || "upright";
+      const personality = state.personality_key || state.personality || "default";
+
+      document.body.dataset.attention = attention;
+      document.body.dataset.orientation = orientation;
+      document.body.dataset.personality = personality === "bmo_default" ? "default" : personality;
+      hat.className = "hat";
+      if (personality === "wizard") hat.classList.add("wizard");
+      if (personality === "cowboy") hat.classList.add("cowboy");
+      updateFaceMode(chooseFace(state, raw), attention);
+    }
+
+    function pushPoint(key, value) {
+      const parsed = Number.parseFloat(value);
+      points[key].push(Number.isFinite(parsed) ? parsed : null);
+      while (points[key].length > maxPoints) points[key].shift();
+    }
+
+    function drawTrace() {
+      const width = canvas.width;
+      const height = canvas.height;
+      ctx.clearRect(0, 0, width, height);
+      ctx.fillStyle = "#183441";
+      ctx.fillRect(0, 0, width, height);
+
+      ctx.strokeStyle = "rgba(223, 253, 241, 0.18)";
+      ctx.lineWidth = 1;
+      for (let i = 1; i < 4; i += 1) {
+        const y = (height / 4) * i;
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(width, y);
+        ctx.stroke();
+      }
+
+      const values = [...points.avg, ...points.ambient].filter((v) => v !== null);
+      let min = values.length ? Math.min(...values) : 20;
+      let max = values.length ? Math.max(...values) : 40;
+      if (max - min < 1) {
+        max += 0.5;
+        min -= 0.5;
+      }
+
+      function drawLine(list, color) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        let started = false;
+        list.forEach((value, index) => {
+          if (value === null) return;
+          const x = (index / Math.max(1, maxPoints - 1)) * width;
+          const y = height - 14 - ((value - min) / (max - min)) * (height - 32);
+          if (!started) {
+            ctx.moveTo(x, y);
+            started = true;
+          } else {
+            ctx.lineTo(x, y);
+          }
+        });
+        ctx.stroke();
+      }
+
+      drawLine(points.avg, "#ff5f5b");
+      drawLine(points.ambient, "#7fd9f4");
+      ctx.fillStyle = "#ff5f5b";
+      ctx.font = "800 13px Trebuchet MS, sans-serif";
+      ctx.fillText("avg", 16, 22);
+      ctx.fillStyle = "#7fd9f4";
+      ctx.fillText("ambient", 58, 22);
+    }
+
+    async function refresh() {
+      try {
+        const response = await fetch("/api/state", { cache: "no-store" });
+        const payload = await response.json();
+        const state = payload.state || {};
+        const raw = payload.raw || {};
+        faceMapping = payload.face_mapping || faceMapping;
+
+        document.getElementById("dot").classList.toggle("connected", Boolean(payload.connected));
+        setText("connected", payload.connected ? "connected" : "disconnected");
+        setText("presence", label(state.presence));
+        setText("personality", label(state.personality));
+        setText("orientation", label(state.orientation || raw.imu));
+        setText("attention", label(state.attention));
+        setText("thermal", `${raw.avg_c || "--"} / ${raw.ambient_c || "--"} C`);
+        setText("human", raw.human === "1" ? "yes" : raw.human === "0" ? "no" : raw.human);
+        setText("encoder", `${raw.pos || "--"} ${raw.dir || ""} btn ${raw.btn || "--"}`);
+        setText("rfid", raw.state === "uid" ? raw.uid : raw.state);
+        updateStage(state, raw);
+        pushPoint("avg", raw.avg_c);
+        pushPoint("ambient", raw.ambient_c);
+        drawTrace();
+      } catch (error) {
+        document.getElementById("dot").classList.remove("connected");
+        setText("connected", "offline");
+      }
+    }
+
+    async function refreshLogs() {
+      try {
+        const response = await fetch("/api/logs", { cache: "no-store" });
+        const payload = await response.json();
+        const logs = document.getElementById("logs");
+        logs.textContent = payload.text || "Waiting for agent output...";
+        logs.scrollTop = logs.scrollHeight;
+      } catch (error) {
+        document.getElementById("logs").textContent = "Command line unavailable.";
+      }
+    }
+
+    loadFaces().then(() => {
+      requestAnimationFrame(animateFace);
+      refresh();
+    });
+    refreshLogs();
+    setInterval(refresh, 500);
+    setInterval(refreshLogs, 1000);
+  </script>
+</body>
+</html>

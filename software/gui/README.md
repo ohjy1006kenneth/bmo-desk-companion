@@ -31,6 +31,7 @@ sudo dnf install python3-tkinter   # Fedora
 - `BLE_Scan.py` — quick BLE device scanner (prints names + MAC addresses)
 - `ble_connect_test.py` — connect-and-list-services smoke test (no GUI)
 - `character.png` — UI asset
+- `telemetry.html` — browser dashboard served by `software/be-more-agent/behavior_manager.py`
 
 ## BLE Connection
 

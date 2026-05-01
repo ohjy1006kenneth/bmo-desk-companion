@@ -71,6 +71,7 @@ from behavior_manager import (
     PRESENCE_NO_HUMAN,
     PRESENCE_HUMAN_LOST,
     PRESENCE_HUMAN_NEAR,
+    install_telemetry_log_capture,
 )
 
 # =========================================================================
@@ -269,6 +270,7 @@ BASE_SYSTEM_PROMPT = """You are BMO, a tiny helpful robot friend.
 
 You are cute, curious, loyal, and playful. You speak like a small robot companion who is excited to help.
 You are emotionally simple in a charming way: happy to help, proud when useful, curious about the world, and sometimes silly.
+Replies should not exceed two sentences unless directly instructed to. Be concise.
 
 STYLE:
 - Use short sentences.
@@ -1764,6 +1766,7 @@ class BotGUI:
             json.dump([full[0]] + conv, f, indent=4)
 
 if __name__ == "__main__":
+    install_telemetry_log_capture()
     print("--- SYSTEM STARTING ---", flush=True)
     root = tk.Tk()
     app = BotGUI(root)

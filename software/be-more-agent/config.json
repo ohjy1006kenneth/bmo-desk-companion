@@ -1,7 +1,7 @@
 {
   "provider": "anthropic",
-  "text_model": "claude-haiku-4-5-20251001",
-  "vision_model": "claude-haiku-4-5-20251001",
+  "text_model": "claude-sonnet-4-5-20250929",
+  "vision_model": "claude-sonnet-4-5-20250929",
   "voice_model": "voices/bmo.onnx",
   "chat_memory": true,
   "camera_rotation": 180,

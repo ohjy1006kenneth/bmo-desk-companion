@@ -16,6 +16,7 @@ import sys
 import threading
 import time
 from typing import Callable, Optional
+from urllib.parse import unquote, urlparse
 
 
 PI_LINK_DIR = Path(__file__).resolve().parents[1] / "raspberry-pi"
@@ -44,6 +45,106 @@ ATTENTION_IDLE = "idle"
 ATTENTION_LISTENING = "listening"
 ATTENTION_SPEAKING = "speaking"
 ATTENTION_INTERRUPTED = "interrupted"
+
+GUI_DIR = Path(__file__).resolve().parents[1] / "gui"
+TELEMETRY_DASHBOARD_PATH = GUI_DIR / "telemetry.html"
+CHARACTER_IMAGE_PATH = GUI_DIR / "character.png"
+FACES_DIR = Path(__file__).resolve().parent / "faces"
+
+
+class TelemetryLogBuffer:
+    def __init__(self, max_lines: int = 300):
+        self.max_lines = max_lines
+        self._lines: list[str] = []
+        self._partial = ""
+        self._lock = threading.Lock()
+
+    def append_text(self, text: str) -> None:
+        if not text:
+            return
+        with self._lock:
+            for part in str(text).replace("\r", "\n").splitlines(keepends=True):
+                if part.endswith("\n"):
+                    self._lines.append(self._partial + part.rstrip("\r\n"))
+                    self._partial = ""
+                else:
+                    self._partial += part
+            if len(self._lines) > self.max_lines:
+                self._lines = self._lines[-self.max_lines :]
+
+    def snapshot(self) -> dict:
+        with self._lock:
+            lines = self._lines.copy()
+            if self._partial:
+                lines.append(self._partial)
+        return {"ok": True, "lines": lines, "text": "\n".join(lines)}
+
+
+class _TelemetryStream:
+    def __init__(self, wrapped):
+        self._wrapped = wrapped
+
+    def write(self, text):
+        TELEMETRY_LOG_BUFFER.append_text(text)
+        return self._wrapped.write(text)
+
+    def flush(self):
+        return self._wrapped.flush()
+
+    def isatty(self):
+        return self._wrapped.isatty()
+
+    def fileno(self):
+        return self._wrapped.fileno()
+
+    def __getattr__(self, name):
+        return getattr(self._wrapped, name)
+
+
+TELEMETRY_LOG_BUFFER = TelemetryLogBuffer()
+_FACE_MANIFEST_CACHE: Optional[dict[str, list[str]]] = None
+
+
+def install_telemetry_log_capture() -> None:
+    if getattr(sys, "_bmo_telemetry_log_capture", False):
+        return
+    sys.stdout = _TelemetryStream(sys.stdout)
+    sys.stderr = _TelemetryStream(sys.stderr)
+    sys._bmo_telemetry_log_capture = True
+
+
+def face_manifest() -> dict[str, list[str]]:
+    global _FACE_MANIFEST_CACHE
+    if _FACE_MANIFEST_CACHE is not None:
+        return _FACE_MANIFEST_CACHE
+
+    manifest: dict[str, list[str]] = {}
+    if FACES_DIR.exists():
+        for folder in sorted(FACES_DIR.iterdir()):
+            if not folder.is_dir():
+                continue
+            frames = [
+                f"/faces/{folder.name}/{image.name}"
+                for image in sorted(folder.iterdir())
+                if image.suffix.lower() == ".png"
+            ]
+            if frames:
+                manifest[folder.name] = frames
+    _FACE_MANIFEST_CACHE = manifest
+    return manifest
+
+
+def face_image_path(path: str) -> Optional[Path]:
+    relative = unquote(path.removeprefix("/faces/"))
+    candidate = (FACES_DIR / relative).resolve()
+    try:
+        candidate.relative_to(FACES_DIR.resolve())
+    except ValueError:
+        return None
+    if candidate.is_file() and candidate.suffix.lower() == ".png":
+        return candidate
+    return None
+
 
 
 @dataclass(frozen=True)
@@ -116,6 +217,7 @@ class BehaviorManager:
         self._last_encoder_button = False
         self._last_encoder_direction = "stop"
         self._default_personality_key = "bmo_default"
+        self._face_mapping = self._load_face_mapping(personalities_path)
         self._personalities, self._rfid_map = self._load_personalities(personalities_path)
 
     def start(self) -> None:
@@ -407,6 +509,7 @@ class BehaviorManager:
                     "attention": self.state.attention,
                 },
                 "raw": self._last_raw_snapshot.copy(),
+                "face_mapping": self._face_mapping,
             }
 
     def _start_telemetry_http(self) -> None:
@@ -417,15 +520,57 @@ class BehaviorManager:
 
         class TelemetryHandler(BaseHTTPRequestHandler):
             def do_GET(self):
-                if self.path not in ("/", "/state", "/health"):
+                path = urlparse(self.path).path
+                if path not in (
+                    "/",
+                    "/dashboard",
+                    "/character.png",
+                    "/api/faces",
+                    "/state",
+                    "/api/state",
+                    "/api/logs",
+                    "/health",
+                ) and not path.startswith("/faces/"):
                     self.send_response(404)
                     self.end_headers()
                     return
 
-                body = json.dumps(manager.telemetry_snapshot()).encode("utf-8")
+                if path.startswith("/faces/"):
+                    face_path = face_image_path(path)
+                    if face_path is None:
+                        self.send_response(404)
+                        self.end_headers()
+                        return
+                    body = face_path.read_bytes()
+                    content_type = "image/png"
+                elif path == "/character.png":
+                    if not CHARACTER_IMAGE_PATH.exists():
+                        self.send_response(404)
+                        self.end_headers()
+                        return
+                    body = CHARACTER_IMAGE_PATH.read_bytes()
+                    content_type = "image/png"
+                elif path in ("/", "/dashboard"):
+                    if not TELEMETRY_DASHBOARD_PATH.exists():
+                        self.send_response(404)
+                        self.end_headers()
+                        return
+                    body = TELEMETRY_DASHBOARD_PATH.read_bytes()
+                    content_type = "text/html; charset=utf-8"
+                elif path == "/api/logs":
+                    body = json.dumps(TELEMETRY_LOG_BUFFER.snapshot()).encode("utf-8")
+                    content_type = "application/json"
+                elif path == "/api/faces":
+                    body = json.dumps({"ok": True, "faces": face_manifest()}).encode("utf-8")
+                    content_type = "application/json"
+                else:
+                    body = json.dumps(manager.telemetry_snapshot()).encode("utf-8")
+                    content_type = "application/json"
+
                 self.send_response(200)
-                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Type", content_type)
                 self.send_header("Access-Control-Allow-Origin", "*")
+                self.send_header("Cache-Control", "no-store")
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
@@ -503,6 +648,19 @@ class BehaviorManager:
             if not uid.startswith("REPLACE_WITH_")
         }
         return personalities, rfid_map
+
+    @staticmethod
+    def _load_face_mapping(path: str) -> dict:
+        if not os.path.exists(path):
+            return {}
+        try:
+            with open(path, "r") as f:
+                data = json.load(f)
+        except Exception as e:
+            print(f"[BEHAVIOR] Could not load face mapping from {path}: {e}", flush=True)
+            return {}
+        face_mapping = data.get("face_mapping", {})
+        return face_mapping if isinstance(face_mapping, dict) else {}
 
     @staticmethod
     def _normalize_uid(uid: str) -> str:

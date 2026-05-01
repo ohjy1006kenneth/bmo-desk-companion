@@ -97,6 +97,22 @@ source venv/bin/activate
 python agent.py
 ```
 
+### 6. View Telemetry From Another Computer
+When telemetry is enabled in `config.json`, the agent starts a small web server on port `8765`.
+
+Open the live dashboard in your browser:
+```text
+http://pi-homelab:8765/
+```
+
+You can also use the explicit dashboard URL:
+```text
+http://pi-homelab:8765/dashboard
+```
+
+The dashboard updates automatically. The `/state` and `/api/state` URLs are raw JSON endpoints for scripts and debugging, so they will look like text in Chrome.
+The command-line panel shows the agent's recent Python output, and the dashboard loads the BMO image from `software/gui/character.png`.
+
 ---
 
 ## 📂 Configuration (`config.json`)
