@@ -268,6 +268,7 @@ class BehaviorManager:
         rfid_state = raw.get("state")
         if not uid or uid in ("none", "na"):
             return self._held_or_default_personality(now)
+
         if rfid_state not in (None, "uid"):
             return self._held_or_default_personality(now)
 

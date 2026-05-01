@@ -600,18 +600,11 @@ class BotGUI:
         if personality_changed:
             self.session_memory = []
             self.save_chat_history()
-            reaction_face = self.face_reaction_for_personality()
-            if reaction_face:
-                self.trigger_reaction(
-                    reaction_face,
-                    duration_s=self.face_hold_config("reaction_personality", 1.2),
-                )
-        if self.current_state in (
-            BotStates.IDLE,
-            BotStates.INTERRUPTED,
-            BotStates.ASLEEP,
-            BotStates.WARMUP,
-        ):
+
+        if self.current_state == BotStates.IDLE and self.current_orientation == "upright":
+            if personality_changed:
+                reaction_key = f"personality_changed_{personality_key}"
+                self.master.after(0, lambda k=reaction_key: self.trigger_configured_reaction(k))
             self.set_resting_state(f"{label} active.")
             self.queue_speech(f"{label} active.")
 
@@ -647,13 +640,18 @@ class BotGUI:
             BotStates.WARMUP,
         ):
             self.set_resting_state(f"Orientation: {orientation}")
+            if orientation in ("45_forward", "45_back"):
+                self.trigger_orientation_servo_wiggle()
 
     def handle_encoder_change(self, encoder):
         if encoder == ENCODER_PRESSED:
             if self.current_state in (BotStates.SPEAKING, BotStates.THINKING):
                 self.handle_speaking_interrupt()
+            elif self.recording_active.is_set():
+                # Stop PTT recording regardless of orientation
+                self.master.after(0, self.handle_ptt_toggle)
             elif self.current_state == BotStates.IDLE and self.current_orientation == "upright":
-                self.trigger_configured_reaction("encoder_pressed", default_face="surprised", duration_s=0.8)
+                self.master.after(0, lambda: self.trigger_configured_reaction("encoder_pressed", default_face="surprised", duration_s=0.8))
                 self.master.after(400, self.handle_ptt_toggle)
         elif encoder == ENCODER_TURNED_LEFT:
             self.adjust_volume(-1)
@@ -1005,7 +1003,13 @@ class BotGUI:
             self.tts_thread = threading.Thread(target=self._tts_worker, daemon=True)
             self.tts_thread.start()
             self.behavior_manager.start()
-            
+
+            try:
+                self.behavior_manager.send_board_command("servo l 95", idle_timeout=0.35, overall_timeout=3.0)
+                self.behavior_manager.send_board_command("servo r 0", idle_timeout=0.35, overall_timeout=3.0)
+            except Exception as e:
+                print(f"[SERVO] Init failed: {e}", flush=True)
+
             while True:
                 trigger_source = self.detect_wake_word_or_ptt()
                 if self.interrupted.is_set():
@@ -1377,21 +1381,34 @@ class BotGUI:
             return "SERVO_ERROR"
 
     def trigger_wakeword_servo_motion(self):
+        arm = random.choice(["l", "r"])
+        wave_pos  = 0   if arm == "l" else 95
+        rest_pos  = 95  if arm == "l" else 0
+
         def _run():
             try:
-                self.behavior_manager.send_board_command(
-                    "servo b 45 45",
-                    idle_timeout=0.35,
-                    overall_timeout=3.0,
-                )
+                self.behavior_manager.send_board_command(f"servo {arm} {wave_pos}", idle_timeout=0.05, overall_timeout=3.0)
                 time.sleep(0.5)
-                self.behavior_manager.send_board_command(
-                    "servo center",
-                    idle_timeout=0.35,
-                    overall_timeout=3.0,
-                )
+                self.behavior_manager.send_board_command(f"servo {arm} {rest_pos}", idle_timeout=0.05, overall_timeout=3.0)
             except Exception as e:
                 print(f"[SERVO] Wakeword motion failed: {e}", flush=True)
+
+        threading.Thread(target=_run, daemon=True).start()
+
+    def trigger_orientation_servo_wiggle(self):
+        def _run():
+            try:
+                for _ in range(3):
+                    self.behavior_manager.send_board_command("servo b 0 95", idle_timeout=0.05, overall_timeout=3.0)
+                    time.sleep(0.25)
+                    self.behavior_manager.send_board_command("servo b 95 0", idle_timeout=0.05, overall_timeout=3.0)
+                    time.sleep(0.25)
+                # Return to resting positions
+                self.behavior_manager.send_board_command("servo l 95", idle_timeout=0.05, overall_timeout=3.0)
+                time.sleep(0.1)
+                self.behavior_manager.send_board_command("servo r 0", idle_timeout=0.05, overall_timeout=3.0)
+            except Exception as e:
+                print(f"[SERVO] Orientation wiggle failed: {e}", flush=True)
 
         threading.Thread(target=_run, daemon=True).start()
 
@@ -1452,8 +1469,9 @@ class BotGUI:
 
                 self.thinking_sound_active.clear()
                 if self.current_state != BotStates.SPEAKING:
-                    self.set_state(BotStates.SPEAKING, "Speaking...", cam_path=img_path)
-                    self.append_to_text("BOT: ", newline=False)
+                    # Don't set SPEAKING face yet — audio hasn't started.
+                    # speak() will flip the state on the GUI thread when playback begins.
+                    self.master.after(0, lambda: self.append_to_text("BOT: ", newline=False))
 
                 self._stream_to_text(content)
                 sentence_buffer += content
@@ -1531,7 +1549,7 @@ class BotGUI:
                 self.append_to_text("")
                 if sentence_buffer.strip():
                     with self.tts_queue_lock: self.tts_queue.append(sentence_buffer.strip())
-                self.session_memory.append({"role": "assistant", "content": full_response_buffer}) 
+                self.session_memory.append({"role": "assistant", "content": full_response_buffer})
             
             self.wait_for_tts()
             self.set_resting_state("Ready")
@@ -1569,14 +1587,16 @@ class BotGUI:
         try:
             if self.piper_voice is not None:
                 sample_rate = self.piper_voice.config.sample_rate
-                # Synthesize entire text to buffer first to avoid aplay underruns
+                # Synthesize to buffer first so we know audio is ready before opening device
                 audio_buffer = io.BytesIO()
                 for chunk in self.piper_voice.synthesize(clean):
                     if self.interrupted.is_set():
                         return
                     audio_buffer.write(chunk.audio_int16_bytes)
 
-                # Now write complete buffer to aplay
+                # Switch face to SPEAKING now — audio is about to start
+                self.master.after(0, lambda: self.set_state(BotStates.SPEAKING, "Speaking..."))
+
                 aplay_proc = subprocess.Popen(
                     ["aplay", "-q", "-D", output_device,
                      "-f", "S16_LE", "-r", str(sample_rate), "-c", "1"],
@@ -1586,6 +1606,9 @@ class BotGUI:
                 )
                 self.current_audio_process = aplay_proc
                 try:
+                    # Prepend silence to allow USB audio device to wake from suspend
+                    silence_samples = int(sample_rate * 0.5)
+                    aplay_proc.stdin.write(bytes(silence_samples * 2))
                     aplay_proc.stdin.write(audio_buffer.getvalue())
                     aplay_proc.stdin.close()
                     aplay_proc.wait()

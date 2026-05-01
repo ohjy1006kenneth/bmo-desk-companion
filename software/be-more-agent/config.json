@@ -17,14 +17,14 @@
     "poll_interval_s": 0.05,
     "human_lost_hold_s": 3.0,
     "encoder_idle_after_s": 0.5,
-    "auto_start_stream": false,
-    "stream_period_ms": 250,
+    "auto_start_stream": true,
+    "stream_period_ms": 200,
     "volume_step": 0.05
   },
   "reaction_durations": {
     "human_near": 4.5,
     "human_lost": 3.0,
-    "encoder_pressed": 2.0,
+    "encoder_pressed": 3.0,
     "personality_changed_cowboy": 3.0,
     "personality_changed_wizard": 3.0
   }
