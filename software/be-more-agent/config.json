@@ -19,6 +19,9 @@
     "encoder_idle_after_s": 0.5,
     "auto_start_stream": true,
     "stream_period_ms": 200,
+    "telemetry_http_enabled": true,
+    "telemetry_http_host": "0.0.0.0",
+    "telemetry_http_port": 8765,
     "volume_step": 0.033
   },
   "reaction_durations": {

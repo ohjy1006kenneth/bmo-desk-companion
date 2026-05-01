@@ -8,6 +8,7 @@ high-level events.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
@@ -92,6 +93,9 @@ class BehaviorManager:
         self.encoder_turn_debounce_s = float(behavior_config.get("encoder_turn_debounce_s", 0.12))
         self.auto_start_stream = bool(behavior_config.get("auto_start_stream", False))
         self.stream_period_ms = int(behavior_config.get("stream_period_ms", 250))
+        self.telemetry_http_enabled = bool(behavior_config.get("telemetry_http_enabled", True))
+        self.telemetry_http_host = behavior_config.get("telemetry_http_host", "0.0.0.0")
+        self.telemetry_http_port = int(behavior_config.get("telemetry_http_port", 8765))
 
         self.on_event = on_event
         self.state = BehaviorState()
@@ -99,6 +103,11 @@ class BehaviorManager:
         self._thread: Optional[threading.Thread] = None
         self._link = None
         self._io_lock = threading.Lock()
+        self._state_lock = threading.Lock()
+        self._telemetry_server: Optional[ThreadingHTTPServer] = None
+        self._telemetry_thread: Optional[threading.Thread] = None
+        self._last_raw_snapshot: dict[str, str] = {}
+        self._last_snapshot_at = 0.0
         self._last_human_seen = 0.0
         self._last_personality_seen = 0.0
         self._last_encoder_event = 0.0
@@ -119,6 +128,7 @@ class BehaviorManager:
         if self._thread and self._thread.is_alive():
             return
 
+        self._start_telemetry_http()
         self._stop.clear()
         self._thread = threading.Thread(target=self._run, name="BehaviorManager", daemon=True)
         self._thread.start()
@@ -138,6 +148,7 @@ class BehaviorManager:
             except Exception:
                 pass
             self._link = None
+        self._stop_telemetry_http()
 
     def set_attention(self, attention: str) -> None:
         if attention not in {
@@ -218,7 +229,10 @@ class BehaviorManager:
         changed: list[str] = []
         now = time.monotonic()
 
-        self.state.raw = raw
+        with self._state_lock:
+            self.state.raw = raw.copy()
+            self._last_raw_snapshot = raw.copy()
+            self._last_snapshot_at = time.time()
 
         presence = self._presence_from_raw(raw, now)
         if presence != self.state.presence:
@@ -367,15 +381,89 @@ class BehaviorManager:
             print(f"[BEHAVIOR] Event handler failed: {type(e).__name__}: {e}", flush=True)
 
     def _copy_state(self) -> BehaviorState:
-        return BehaviorState(
-            presence=self.state.presence,
-            personality=self.state.personality,
-            personality_key=self.state.personality_key,
-            orientation=self.state.orientation,
-            encoder=self.state.encoder,
-            attention=self.state.attention,
-            raw=self.state.raw.copy(),
+        with self._state_lock:
+            return BehaviorState(
+                presence=self.state.presence,
+                personality=self.state.personality,
+                personality_key=self.state.personality_key,
+                orientation=self.state.orientation,
+                encoder=self.state.encoder,
+                attention=self.state.attention,
+                raw=self.state.raw.copy(),
+            )
+
+    def telemetry_snapshot(self) -> dict:
+        with self._state_lock:
+            return {
+                "ok": True,
+                "updated_at": self._last_snapshot_at,
+                "connected": self._link is not None,
+                "state": {
+                    "presence": self.state.presence,
+                    "personality": self.state.personality,
+                    "personality_key": self.state.personality_key,
+                    "orientation": self.state.orientation,
+                    "encoder": self.state.encoder,
+                    "attention": self.state.attention,
+                },
+                "raw": self._last_raw_snapshot.copy(),
+            }
+
+    def _start_telemetry_http(self) -> None:
+        if not self.telemetry_http_enabled or self._telemetry_server is not None:
+            return
+
+        manager = self
+
+        class TelemetryHandler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                if self.path not in ("/", "/state", "/health"):
+                    self.send_response(404)
+                    self.end_headers()
+                    return
+
+                body = json.dumps(manager.telemetry_snapshot()).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, _fmt, *_args):
+                return
+
+        try:
+            self._telemetry_server = ThreadingHTTPServer(
+                (self.telemetry_http_host, self.telemetry_http_port),
+                TelemetryHandler,
+            )
+        except Exception as e:
+            print(f"[BEHAVIOR] Telemetry HTTP unavailable: {type(e).__name__}: {e}", flush=True)
+            self._telemetry_server = None
+            return
+
+        self._telemetry_thread = threading.Thread(
+            target=self._telemetry_server.serve_forever,
+            name="BehaviorTelemetryHTTP",
+            daemon=True,
         )
+        self._telemetry_thread.start()
+        print(
+            f"[BEHAVIOR] Telemetry HTTP on {self.telemetry_http_host}:{self.telemetry_http_port}",
+            flush=True,
+        )
+
+    def _stop_telemetry_http(self) -> None:
+        if self._telemetry_server is None:
+            return
+        try:
+            self._telemetry_server.shutdown()
+            self._telemetry_server.server_close()
+        except Exception:
+            pass
+        self._telemetry_server = None
+        self._telemetry_thread = None
 
     def _load_personalities(self, path: str) -> tuple[dict[str, PersonalityInfo], dict[str, str]]:
         default = PersonalityInfo(

@@ -109,6 +109,9 @@ DEFAULT_CONFIG = {
         "encoder_idle_after_s": 0.5,
         "auto_start_stream": False,
         "stream_period_ms": 250,
+        "telemetry_http_enabled": True,
+        "telemetry_http_host": "0.0.0.0",
+        "telemetry_http_port": 8765,
         "volume_step": 0.05
     }
 }

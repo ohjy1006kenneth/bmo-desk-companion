@@ -1,4 +1,5 @@
 import asyncio
+import json
 import os
 import platform
 import queue
@@ -6,15 +7,14 @@ import re
 import threading
 import tkinter as tk
 from tkinter import ttk
+from urllib import request
 
 from bleak import BleakClient, BleakScanner
-import serial
 
 
 TARGET_NAME = "MAI"
 TARGET_ADDRESS = os.environ.get("MAI_BLE_ADDRESS", "00:A0:50:11:44:55")
-SERIAL_PORT = os.environ.get("MAI_SERIAL_PORT", "COM3" if platform.system() == "Windows" else "/dev/ttyACM0")
-SERIAL_BAUD = int(os.environ.get("MAI_SERIAL_BAUD", "115200"))
+TELEMETRY_URL = os.environ.get("MAI_TELEMETRY_URL", "http://localhost:8765/state")
 
 CONTROL_CHAR_UUID = "D2AD3650-13A7-4161-A15A-3397FA5DB18E"
 HAT_CHAR_UUID = "A931A53F-2C6E-49DE-9093-2DF3AB535A94"
@@ -170,77 +170,54 @@ def parse_fields(text):
     return result
 
 
-class PiStreamManager:
+class TelemetryHttpManager:
     def __init__(self):
-        self.port = SERIAL_PORT
-        self.baud = SERIAL_BAUD
-        self.stream_arg = "start"
-        self.status_text = "Serial idle"
+        self.url = TELEMETRY_URL
+        self.poll_ms = 250
+        self.status_text = "Telemetry idle"
         self.is_running = False
         self.thread = None
         self.stop_event = threading.Event()
-        self.ser = None
 
-    def start(self, port=None, stream_arg=None):
+    def start(self, url=None, poll_ms=None):
         if self.is_running:
             return
 
-        self.port = port or self.port
-        self.stream_arg = stream_arg or self.stream_arg
+        self.url = url or self.url
+        self.poll_ms = poll_ms or self.poll_ms
         self.stop_event.clear()
         self.thread = threading.Thread(target=self._reader, daemon=True)
         self.thread.start()
 
     def stop(self):
         self.stop_event.set()
-        self.status_text = "Stopping serial..."
-
-    def _write_line(self, text):
-        if self.ser and self.ser.is_open:
-            self.ser.write(text.encode("ascii") + b"\n")
-            self.ser.flush()
+        self.status_text = "Stopping telemetry..."
 
     def _reader(self):
-        self.status_text = f"Opening {self.port}"
+        self.status_text = f"Connecting to {self.url}"
+        self.is_running = True
         try:
-            with serial.Serial(self.port, baudrate=self.baud, timeout=0.25) as ser:
-                self.ser = ser
-                self.is_running = True
-                self.status_text = "Serial connected"
-                ser.reset_input_buffer()
-                self._write_line("")
-                ser.reset_input_buffer()
-                self._write_line(f"pi_stream_all {self.stream_arg}")
+            while not self.stop_event.is_set():
+                try:
+                    with request.urlopen(self.url, timeout=2.0) as response:
+                        payload = json.loads(response.read().decode("utf-8"))
+                    sensor_queue.put(("telemetry", payload))
+                    self.status_text = "Telemetry connected"
+                except Exception as exc:
+                    self.status_text = f"Telemetry error: {exc}"
+                    sensor_queue.put(("log", self.status_text))
 
-                while not self.stop_event.is_set():
-                    raw = ser.readline()
-                    if not raw:
-                        continue
-
-                    line = raw.decode("ascii", errors="replace").strip()
-                    line = _ANSI_RE.sub("", line)
-                    if not line:
-                        continue
-                    if line.startswith("EV all"):
-                        sensor_queue.put(("stream_all", parse_fields(line[len("EV all"):].strip())))
-                    elif line.startswith("OK enabled=1"):
-                        self.status_text = f"Streaming ({self.stream_arg})"
-                    elif line.startswith("ERR"):
-                        self.status_text = line
-                        sensor_queue.put(("log", line))
-
-                self._write_line("pi_stream_all stop")
+                self.stop_event.wait(max(0.05, self.poll_ms / 1000.0))
         except Exception as exc:
-            self.status_text = f"Serial error: {exc}"
+            self.status_text = f"Telemetry error: {exc}"
             sensor_queue.put(("log", self.status_text))
         finally:
             self.is_running = False
-            self.ser = None
             if self.status_text.startswith("Stopping"):
-                self.status_text = "Serial idle"
+                self.status_text = "Telemetry idle"
 
 
-pi_stream = PiStreamManager()
+telemetry = TelemetryHttpManager()
 
 
 class SensorDashboard:
@@ -273,7 +250,7 @@ class SensorDashboard:
         self._bind_keys()
         self.update_status()
         self.process_sensor_queue()
-        self.root.after(100, self.connect_ble)
+        self.root.after(100, self.start_sensor_stream)
 
     def _configure_style(self):
         style = ttk.Style()
@@ -366,25 +343,25 @@ class SensorDashboard:
         controls.pack(fill="x", padx=22)
         tk.Label(
             controls,
-            text="Sensor Serial Port",
+            text="Telemetry URL",
             bg=PANEL_DARK,
             fg="#cbd5e1",
             font=("Segoe UI", 10, "bold"),
         ).pack(anchor="w")
 
-        self.port_entry = tk.Entry(
+        self.telemetry_url_entry = tk.Entry(
             controls,
             font=("Consolas", 12),
             relief="flat",
             bg="#f8fafc",
             fg=TEXT,
         )
-        self.port_entry.insert(0, SERIAL_PORT)
-        self.port_entry.pack(fill="x", pady=(6, 8), ipady=7)
+        self.telemetry_url_entry.insert(0, TELEMETRY_URL)
+        self.telemetry_url_entry.pack(fill="x", pady=(6, 8), ipady=7)
 
         tk.Label(
             controls,
-            text="Stream Command",
+            text="Poll Period (ms)",
             bg=PANEL_DARK,
             fg="#cbd5e1",
             font=("Segoe UI", 10, "bold"),
@@ -397,18 +374,18 @@ class SensorDashboard:
             bg="#f8fafc",
             fg=TEXT,
         )
-        self.period_entry.insert(0, "start")
+        self.period_entry.insert(0, "250")
         self.period_entry.pack(fill="x", pady=(6, 8), ipady=7)
 
         ttk.Button(
             controls,
-            text="Start Sensor Stream",
+            text="Retry Telemetry",
             style="Secondary.TButton",
             command=self.start_sensor_stream,
         ).pack(fill="x", pady=4)
         ttk.Button(
             controls,
-            text="Stop Sensor Stream",
+            text="Stop Telemetry",
             style="Secondary.TButton",
             command=self.stop_sensor_stream,
         ).pack(fill="x", pady=(4, 20))
@@ -460,7 +437,7 @@ class SensorDashboard:
 
         tk.Label(
             self.sidebar,
-            text=f"BLE: {TARGET_NAME}  {TARGET_ADDRESS}\nSerial default: {SERIAL_PORT}",
+            text=f"BLE: {TARGET_NAME}  {TARGET_ADDRESS}\nTelemetry: {TELEMETRY_URL}",
             bg=PANEL_DARK,
             fg="#64748b",
             wraplength=240,
@@ -483,7 +460,7 @@ class SensorDashboard:
 
         self.connection_summary = tk.Label(
             header,
-            text="Waiting for BLE and serial",
+            text="Waiting for BLE and telemetry",
             bg=BG,
             fg=MUTED,
             font=("Segoe UI", 11),
@@ -496,12 +473,12 @@ class SensorDashboard:
         for col in range(3):
             grid.grid_columnconfigure(col, weight=1, uniform="metric")
 
-        self.imu_value = self._metric_card(grid, 0, 0, "IMU", "unknown", "Orientation from pi_stream_all", BLUE)
+        self.imu_value = self._metric_card(grid, 0, 0, "IMU", "unknown", "Orientation from Pi telemetry", BLUE)
         self.thermal_value = self._metric_card(grid, 0, 1, "Thermal", "-- C", "Average / ambient", RED)
         self.human_value = self._metric_card(grid, 0, 2, "Human", "--", "Thermal detection flag", GREEN)
         self.encoder_value = self._metric_card(grid, 1, 0, "Encoder", "--", "Position / direction / button", YELLOW)
         self.rfid_value = self._metric_card(grid, 1, 1, "RFID", "none", "UID / card state", CYAN)
-        self.stream_value = self._metric_card(grid, 1, 2, "Stream", "idle", "Serial pi_stream_all", "#7c3aed")
+        self.stream_value = self._metric_card(grid, 1, 2, "Telemetry", "idle", "HTTP from Raspberry Pi", "#7c3aed")
 
     def _metric_card(self, parent, row, col, title, value, subtitle, accent):
         card = tk.Frame(parent, bg=PANEL, highlightbackground="#d9e2ef", highlightthickness=1)
@@ -573,25 +550,23 @@ class SensorDashboard:
         ble.run(ble.connect())
 
     def start_sensor_stream(self):
-        port = self.port_entry.get().strip() or SERIAL_PORT
+        url = self.telemetry_url_entry.get().strip() or TELEMETRY_URL
         stream_arg = self.period_entry.get().strip().lower() or "start"
-        if stream_arg not in ("start", "stop"):
-            try:
-                period_ms = int(stream_arg)
-            except ValueError:
-                period_ms = 250
-            period_ms = max(20, min(5000, period_ms))
-            stream_arg = str(period_ms)
+        try:
+            poll_ms = int(stream_arg)
+        except ValueError:
+            poll_ms = 250
+        poll_ms = max(50, min(5000, poll_ms))
 
         self.period_entry.delete(0, "end")
-        self.period_entry.insert(0, stream_arg)
+        self.period_entry.insert(0, str(poll_ms))
 
-        self.log_msg(f"Sending pi_stream_all {stream_arg} on {port}")
-        pi_stream.start(port=port, stream_arg=stream_arg)
+        self.log_msg(f"Polling telemetry from {url} every {poll_ms} ms")
+        telemetry.start(url=url, poll_ms=poll_ms)
 
     def stop_sensor_stream(self):
-        self.log_msg("Stopping pi_stream_all")
-        pi_stream.stop()
+        self.log_msg("Stopping telemetry")
+        telemetry.stop()
 
     def blink(self):
         try:
@@ -612,8 +587,8 @@ class SensorDashboard:
         try:
             while not sensor_queue.empty():
                 kind, data = sensor_queue.get()
-                if kind == "stream_all":
-                    self.update_stream_all(data)
+                if kind == "telemetry":
+                    self.update_telemetry(data)
                 elif kind == "log":
                     self.log_msg(data)
         except Exception as exc:
@@ -621,9 +596,11 @@ class SensorDashboard:
 
         self.root.after(50, self.process_sensor_queue)
 
-    def update_stream_all(self, fields):
+    def update_telemetry(self, payload):
+        fields = payload.get("raw", {})
+        state = payload.get("state", {})
         tick = fields.get("tick_ms", "--")
-        imu = fields.get("imu", "unknown")
+        imu = fields.get("imu", state.get("orientation", "unknown"))
         avg_c = fields.get("avg_c", "na")
         ambient_c = fields.get("ambient_c", "na")
         human = fields.get("human", "--")
@@ -639,7 +616,7 @@ class SensorDashboard:
         self.human_value.config(text="yes" if human == "1" else "no" if human == "0" else human)
         self.encoder_value.config(text=f"{pos}  {direction}  btn {button}")
         self.rfid_value.config(text=uid if rfid_state == "uid" else rfid_state)
-        self.stream_value.config(text=f"tick {tick}")
+        self.stream_value.config(text=f"tick {tick}" if tick != "--" else telemetry.status_text)
 
         self._push_temp(avg_c, ambient_c)
         self.draw_graph()
@@ -670,9 +647,9 @@ class SensorDashboard:
         self.status_dot.itemconfig(self.dot, fill=dot_color)
         self.status_label.config(text=label)
         self.connection_summary.config(
-            text=f"BLE: {label} ({ble.device_address or 'no device'})  |  Sensors: {pi_stream.status_text}"
+            text=f"BLE: {label} ({ble.device_address or 'no device'})  |  Sensors: {telemetry.status_text}"
         )
-        self.stream_value.config(text=pi_stream.status_text if not pi_stream.is_running else self.stream_value.cget("text"))
+        self.stream_value.config(text=telemetry.status_text if not telemetry.is_running else self.stream_value.cget("text"))
         self.root.after(500, self.update_status)
 
     def draw_graph(self):

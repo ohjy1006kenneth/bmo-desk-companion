@@ -1,20 +1,20 @@
 # MAI Control Center
 
-Tkinter desktop app for the PSoC6 MCU. BLE is used for the existing blink/beep control characteristic. Sensor telemetry comes from the firmware's `pi_stream_all` FreeRTOS CLI command over the console UART.
+Tkinter desktop app for the PSoC6 MCU. The Raspberry Pi owns the PSoC serial link and exposes the latest sensor state over HTTP; the laptop GUI polls that HTTP endpoint over Tailscale. BLE is optional and only used for the older blink/beep control characteristic when the laptop is close enough to the PSoC.
 
 ## Setup
 
 Windows:
 
 ```bash
-py -m pip install bleak pyserial
+py -m pip install bleak
 py software/gui/GUI_Final.py
 ```
 
 Linux:
 
 ```bash
-python3 -m pip install bleak pyserial
+python3 -m pip install bleak
 python3 software/gui/GUI_Final.py
 ```
 
@@ -43,27 +43,46 @@ python software/gui/BLE_Scan.py
 python software/gui/ble_connect_test.py --name MAI --blink 5 --imu-seconds 10
 ```
 
-## Sensor Stream
+## Remote Sensor Telemetry
 
-The dashboard reads sensors with:
+When `./start_agent.sh` runs on the Raspberry Pi, the agent's behavior manager reads the PSoC using:
 
 ```text
 pi_stream_all start
 ```
 
-over the PSoC console UART. The firmware continuously emits `EV all ...` packets containing IMU orientation, thermal summary, human flag, encoder state, and RFID state/UID. In the GUI, set the serial port and click **Start Sensor Stream**.
+over the PSoC console UART. The Pi then serves the latest parsed state at:
 
-The stream command field defaults to `start`. You can also enter a numeric period such as `250`, which sends `pi_stream_all 250`.
+```text
+http://<raspberry-pi-tailscale-ip>:8765/state
+```
 
-Default ports:
+In the laptop GUI, set the telemetry URL to that address. The GUI starts polling automatically when it opens; use **Retry Telemetry** only if the Pi was not ready yet or you changed the URL.
 
-- Linux: `/dev/ttyACM0`
-- Windows: `COM3`
-
-You can override them without editing code:
+If you prefer `localhost:<port>` on the laptop, create an SSH tunnel:
 
 ```bash
-MAI_SERIAL_PORT=/dev/ttyACM1 python3 software/gui/GUI_Final.py
+ssh -L 8765:localhost:8765 pi@<raspberry-pi-tailscale-ip>
+```
+
+Then use this URL in the GUI:
+
+```text
+http://localhost:8765/state
+```
+
+The HTTP endpoint is configured in `software/be-more-agent/config.json`:
+
+```json
+"telemetry_http_enabled": true,
+"telemetry_http_host": "0.0.0.0",
+"telemetry_http_port": 8765
+```
+
+You can also set the GUI default URL without editing code:
+
+```bash
+MAI_TELEMETRY_URL=http://<raspberry-pi-tailscale-ip>:8765/state python3 software/gui/GUI_Final.py
 ```
 
 ## GATT layout (matches MCU `design.cybt`)
