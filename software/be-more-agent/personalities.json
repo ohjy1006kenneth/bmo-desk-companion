@@ -21,7 +21,7 @@
         { "face": "happy", "weight": 0.20 }
       ],
       "45_forward": [
-        { "face": "confused", "weight": 1.0 }
+        { "face": "dizzy", "weight": 1.0 }
       ],
       "45_back": [
         { "face": "dizzy", "weight": 1.0 }
