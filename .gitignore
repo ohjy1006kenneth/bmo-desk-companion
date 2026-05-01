@@ -299,6 +299,8 @@ vite.config.ts.timestamp-*
 .vscode/*
 !.vscode/extensions.json
 !.vscode/settings.example.json
+.codex
+.claude/
 
 .idea/
 
