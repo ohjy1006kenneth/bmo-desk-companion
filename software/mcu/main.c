@@ -28,6 +28,19 @@
 #include "source/app_hw/pi_cli.h"
 #include "cy_scb_uart.h"
 
+/* BLE stack */
+#include "wiced_bt_stack.h"
+#include "cybsp_bt_config.h"
+#include "cybt_platform_config.h"
+#include "cycfg_bt_settings.h"
+#include "mtb_kvstore.h"
+#include "source/app_hw/app_flash_common.h"
+#include "source/app_hw/app_hw_device.h"
+#include "source/app_bt/app_bt_event_handler.h"
+#include "source/app_bt/app_bt_gatt_handler.h"
+#include "source/app_bt/app_bt_bonding.h"
+#include "source/app_bt/app_bt_utils.h"
+
 
 int main(void)
 {
@@ -38,6 +51,14 @@ int main(void)
     CY_ASSERT(rslt == CY_RSLT_SUCCESS);
 
     __enable_irq();
+
+    /* Bring up the Bluetooth stack before any hardware tasks. */
+    cybt_platform_config_init(&cybsp_bt_platform_cfg);
+    app_kvstore_bd_config(&block_device);
+    if (WICED_BT_SUCCESS != wiced_bt_stack_init(app_bt_management_callback,
+                                                &wiced_bt_cfg_settings)) {
+        CY_ASSERT(0);
+    }
 
     spi_init(MODULE_SITE_1);
 

@@ -9,3 +9,4 @@ anthropic
 python-dotenv
 faster-whisper
 piper-tts
+bleak
