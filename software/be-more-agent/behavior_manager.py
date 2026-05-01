@@ -306,9 +306,10 @@ class BehaviorManager:
                 )
                 self._last_encoder_position = pos
                 self._last_encoder_direction = "cw" if direction == ENCODER_TURNED_RIGHT else "ccw"
-                self._last_encoder_event = now
-                self._last_encoder_turn_event = now
-                return direction
+                if now - self._last_encoder_turn_event >= self.encoder_turn_debounce_s:
+                    self._last_encoder_event = now
+                    self._last_encoder_turn_event = now
+                    return direction
 
             if now - self._last_encoder_event < self.encoder_idle_after_s:
                 return self.state.encoder
