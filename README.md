@@ -65,6 +65,12 @@ The desktop GUI can monitor live telemetry from the Raspberry Pi over HTTP and c
 
 ## System Architecture
 
+### Hardware Architecture
+
+![Hardware architecture diagram](assets/hardware_architecture.png)
+
+### Software And Telemetry Flow
+
 ```mermaid
 flowchart TD
     User[User] -->|Hey BMO / speech| Pi[Raspberry Pi 5]
